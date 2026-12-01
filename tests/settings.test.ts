@@ -20,6 +20,7 @@ describe("KBSettingTab", () => {
     expect(Setting.instances.map((s) => s.name)).toEqual([
       "Show checkboxes",
       "Enter key adds new line",
+      "Enter key adds new line on mobile",
       "Prepend new cards",
       "Show archive list",
     ]);
@@ -33,7 +34,15 @@ describe("KBSettingTab", () => {
     tab.display();
 
     const values = Setting.instances.map((s) => s.toggle!.value);
-    expect(values).toEqual([true, false, true, false]);
+    expect(values).toEqual([true, false, false, true, false]);
+  });
+
+  test("the mobile Enter toggle defaults off", () => {
+    expect(DEFAULT_SETTINGS.mobileEnterNewline).toBe(false);
+    const { tab } = makeTab();
+    tab.display();
+    const mobile = Setting.instances.find((s) => s.name === "Enter key adds new line on mobile")!;
+    expect(mobile.toggle!.value).toBe(false);
   });
 
   test("changing a toggle updates the setting and persists it", async () => {
@@ -44,8 +53,12 @@ describe("KBSettingTab", () => {
     expect(plugin.settings.enterNewline).toBe(true);
     expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
 
-    await Setting.instances[3].toggle!.changeHandler!(true);
-    expect(plugin.settings.showArchive).toBe(true);
+    await Setting.instances[2].toggle!.changeHandler!(true);
+    expect(plugin.settings.mobileEnterNewline).toBe(true);
     expect(plugin.saveSettings).toHaveBeenCalledTimes(2);
+
+    await Setting.instances[4].toggle!.changeHandler!(true);
+    expect(plugin.settings.showArchive).toBe(true);
+    expect(plugin.saveSettings).toHaveBeenCalledTimes(3);
   });
 });

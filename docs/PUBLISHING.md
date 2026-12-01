@@ -25,7 +25,7 @@ Both should be clean — zero errors *and* zero warnings. Two rules are switched
 
 ### Deferred: declarative settings API
 
-`PluginSettingTab.getSettingDefinitions()` (Obsidian 1.13.0+) would put this plugin's four toggles into Obsidian's settings search. It is deliberately not adopted yet, because `manifest.json` declares `minAppVersion: 1.3.3` and taking the API means raising that to `1.13.0`.
+`PluginSettingTab.getSettingDefinitions()` (Obsidian 1.13.0+) would put this plugin's five toggles into Obsidian's settings search. It is deliberately not adopted yet, because `manifest.json` declares `minAppVersion: 1.3.3` and taking the API means raising that to `1.13.0`.
 
 ### Why `minAppVersion` is 1.3.3
 

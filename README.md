@@ -46,7 +46,7 @@ kanban-plugin: board
 
 - **Drag-and-drop** cards between lists, and reorder lists by dragging the grip handle
 - **Inline editing** — click a card to edit its text
-- **Multi-line cards** — use Shift+Enter to add line breaks within a card (configurable)
+- **Multi-line cards** — use Shift+Enter to add line breaks within a card, or set Enter to add them (on every device, or only on phones and tablets, where on-screen keyboards have no Shift+Enter); a check-mark button then submits
 - **Wikilinks and Markdown links** render as clickable links in card titles
 - **Ctrl/Cmd+Click** a link in a card to open it in a new tab
 - **Toggle view** — switch between the Kanban board and the raw Markdown editor (`Ctrl/Cmd + P` → **Toggle Kanban/Markdown view**)
@@ -74,9 +74,12 @@ A few things to note:
 | Setting | Default | Description |
 |---|---|---|
 | Show checkboxes | Off | Display checkboxes on cards in the board UI |
-| Enter key adds new line | Off | When on, Enter adds a new line and Shift+Enter submits. When off, the behavior is reversed. |
+| Enter key adds new line | Off | When on, Enter adds a new line, and Shift+Enter or a check-mark button next to the text submits. When off, Enter submits and Shift+Enter adds a new line. |
+| Enter key adds new line on mobile | Off | The same, on phones and tablets only: Enter adds a new line and the check-mark button submits. On-screen keyboards cannot type Shift+Enter, so this is how to write multi-line cards there. No effect on desktop. |
 | Prepend new cards | Off | Add new cards to the top of the list instead of the bottom |
 | Show archive list | Off | Display the archive list on boards that have archived cards |
+
+Enter adds a new line if either Enter setting applies: "Enter key adds new line" everywhere, "… on mobile" on phones and tablets. Whenever Enter adds a new line, the add-card box shows the check-mark button while it has focus, and so does the card editor, so there is always a way to submit by tap.
 
 ## Building from source
 

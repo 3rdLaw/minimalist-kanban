@@ -2,6 +2,7 @@
   import { MarkdownRenderer, Platform } from "obsidian";
   import { afterUpdate, onDestroy, onMount } from "svelte";
   import { LinkSuggest } from "./LinkSuggest";
+  import { enterAddsNewline, isSubmitKey } from "./enterKey";
 
   export let item;
   export let settings;
@@ -20,6 +21,9 @@
   let lastRenderedTitle = "";
   let renderVersion = 0;
   let linkSuggest;
+
+  // When Enter adds a new line it cannot submit, so a button must.
+  $: enterNewline = enterAddsNewline(settings, Platform.isMobile);
 
   function renderMarkdown(el) {
     if (!el || !app) return;
@@ -161,11 +165,7 @@
     if (e.isComposing) return;
     if (linkSuggest?.handleKeydown(e)) return;
 
-    const isSubmit = settings.enterNewline
-      ? e.key === "Enter" && e.shiftKey
-      : e.key === "Enter" && !e.shiftKey;
-
-    if (isSubmit) {
+    if (isSubmitKey(e, enterNewline)) {
       e.preventDefault();
       editInput?.blur();
     } else if (e.key === "Escape") {
@@ -173,6 +173,18 @@
       linkSuggest = null;
       editing = false;
     }
+  }
+
+  // The submit button must not take focus before its click: it commits by
+  // blurring the editor, exactly as Enter-submit does.
+  function keepFocus(e) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function commitEdit(e) {
+    e.stopPropagation();
+    editInput?.blur();
   }
 
   function toggleChecked(e) {
@@ -209,8 +221,21 @@
       data-draft-original={item.title}
       data-draft-label="Card"
       class="kb-item-edit"
+      enterkeyhint={enterNewline ? "enter" : "done"}
       rows="1"
     ></textarea>
+    {#if enterNewline}
+      <button
+        class="kb-submit-btn"
+        on:pointerdown={keepFocus}
+        on:mousedown={keepFocus}
+        on:touchstart|stopPropagation
+        on:click={commitEdit}
+        aria-label="Save card"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </button>
+    {/if}
   {:else}
     <!-- svelte-ignore a11y-click-events-have-key-events -->
     <!-- svelte-ignore a11y-no-static-element-interactions -->

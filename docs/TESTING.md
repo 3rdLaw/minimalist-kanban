@@ -279,7 +279,7 @@ yes, it is not a wait.
 
 The plugin's settings persist to `data.json`, which is **not** tracked in git —
 so whatever the last run left there silently decided how the next run behaved.
-`resetPluginSettings()` pins all four at suite start, and `setPluginSetting()`
+`resetPluginSettings()` pins all of them at suite start, and `setPluginSetting()`
 now restores the value it actually found rather than assuming `!value` (which
 flipped an already-true setting to false, permanently, for that machine).
 
