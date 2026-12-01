@@ -64,6 +64,7 @@ npx vitest run tests/parser.test.ts
 ```bash
 npm run build && npm run test:e2e   # sandboxed headless Obsidian, no setup beyond npm ci
 npm run test:mobile                 # real Obsidian Android app in an emulator
+npm run verify                      # lint, unit, build, desktop e2e and Android, in order
 ```
 
 The desktop suite downloads and starts its own pinned Obsidian, so it needs no
@@ -86,19 +87,22 @@ suite needs a one-time emulator setup; see MOBILE-E2E.md.
 
    If a release needs a **higher** `minAppVersion`, edit `manifest.json` first: `version-bump.mjs` copies whatever is in `minAppVersion` into the new `versions.json` entry. Obsidian reads `versions.json` to offer installations older than the current minimum the newest plugin version they can still run, so past entries must not be rewritten.
 
-2. Build the production bundle:
+2. Run every check, which also builds the production bundle:
 
    ```bash
-   npm run build
+   VERIFY_REQUIRE_MOBILE=1 npm run verify
+   npm audit
    ```
 
-3. Run the full check suite:
+   `npm run verify` runs lint, the unit tests, the build, the desktop e2e suite
+   and the Android suite, stopping at the first failure. With
+   `VERIFY_REQUIRE_MOBILE=1` a machine without the Android emulator fails
+   instead of skipping it. When no emulator is available, run plain
+   `npm run verify` and say in the release notes or commit message that the
+   Android stage was skipped: its summary line reads `SKIPPED (not set up)`,
+   which is not an Android pass.
 
-   ```bash
-   npm run lint && npm test && npm audit
-   ```
-
-   Review any audit findings. Dev-only vulnerabilities (in test tooling, build tools) are lower risk but production dependencies should be clean.
+3. Review any audit findings. Dev-only vulnerabilities (in test tooling, build tools) are lower risk but production dependencies should be clean.
 
 4. Commit the version bump as `<version> - <summary>`, then tag that commit with the version from `manifest.json`, with no `v` prefix:
 

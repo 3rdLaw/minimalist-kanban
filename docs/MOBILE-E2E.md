@@ -20,27 +20,104 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-`tests/mobile/specs/board.e2e.ts`, against `tests/mobile/vault/Board.md`:
+28 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+(`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
+the screen, then "Doing" and "Done"; two plain notes for link suggestions).
+Gestures are real Android touch input injected through UiAutomator2 in the
+`NATIVE_APP` context (taps, swipes, long-press drags, holds at the screen
+edge); Enter is Gboard's own key; external changes are vault writes
+(`app.vault.modify`), which reach the view the way an Obsidian Sync pull does
+but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
 
-1. **Renders the board**: three `.kb-lane`s, and `body` has `is-mobile`,
-   `is-phone`, `is-android`.
-2. **Keyboard layout**: taps the first add-card box, waits for
-   `--keyboard-height` to settle, and asserts that Android reports the soft
-   keyboard shown, that Obsidian's documented behaviour holds (innerHeight
-   unchanged, `.view-content` shrank by the keyboard height), and the
-   plugin's: the board fills the shrunk view, ends above the keyboard, is not
-   scrolled up, the focused box is inside it and no lane extends past its
-   bottom. It saves `tests/mobile/artifacts/keyboard-up.png` (full device
-   screen, keyboard included).
-3. **Real touch drag**: a long-press drag of "Buy milk" into "In Progress",
-   injected as an Android touch gesture through UiAutomator2 (not synthetic
-   DOM events), then checks the Markdown file and that SortableJS left no
-   `sortable-chosen`/`-ghost`/`-drag` class behind. It logs which DOM events
-   the page received.
+**board.e2e.ts**
+
+1. Renders the board, with `is-mobile`, `is-phone` and `is-android` on `body`.
+2. Keyboard layout: taps the add-card box under the 25-card list (it starts
+   below where the keyboard will be) and checks Obsidian's documented
+   behaviour (innerHeight unchanged, `.view-content` shrank by the keyboard
+   height) and the plugin's (the board fills the shrunk view, ends above the
+   keyboard, nothing scrolled, the focused box above the keyboard).
+3. Long-press drag of a card to another list: the file has it in the new list
+   and not the old one, and an external write afterwards updates the board in
+   place (no drag state left behind).
+
+**touch.e2e.ts**
+
+4. A swipe that starts on a card scrolls its list, moves nothing and leaves
+   SortableJS idle (logs the `pointercancel` count).
+5. Long-press drag of a card out of a list long enough to scroll
+   (expected failure, see below).
+6. A sideways swipe on a card scrolls the board and opens no sidebar.
+7. A half-typed card and the keyboard survive an external write that follows
+   a scroll swipe.
+8-9. Lists reorder by a touch drag on the handle, with no press and with a
+   150ms press.
+10. Holding a card at the right edge auto-scrolls the board, and it drops in
+    the off-screen "Done" list.
+
+**keyboard.e2e.ts**
+
+11. Tapping a card low in a long list scrolls its editor above the keyboard,
+    caret at the end (it records when Obsidian finished shrinking the view).
+12. An external write that leaves the lists alone keeps the keyboard up and
+    the half-typed card.
+13. Text a remount destroyed comes back in the draft notice: Copy puts it on
+    the Android clipboard (read with `getClipboard`), a tap on the text does
+    not dismiss it, Dismiss does.
+14. A `[[` suggestion is accepted with a tap.
+15. `[[` suggestions for the add-card box under a long list are above the
+    keyboard (expected failure, see below).
+16. The card menu opens with a tap on ⋮; "Edit card" opens the keyboard.
+17. "Move to list" (flat on phones), Delete, and a tap on Undo.
+18. The add-card box under a full list is clear of Obsidian's floating
+    navigation bar.
+
+**enter.e2e.ts** ("Enter key adds new line on mobile")
+
+19-20. Setting off: Gboard's action key submits a card ("send" hint) and
+    commits an inline edit ("done" hint).
+21. Setting on: Enter adds a line break in the add-card box and in the card
+    editor, and adds no card.
+22. Setting on: a tap on the check button adds the card, clears the box and
+    keeps focus and the keyboard.
+23. Setting on: the check button does not submit whitespace.
+24. Setting on: the check button commits a multi-line edit, and the file keeps
+    the line break.
+25. Setting on: the check button is above the keyboard and inside its list,
+    and a tap on the card's ⋮ next to it still opens the menu.
+26. **Quarantined**: Enter on Gboard while the typed word is still being
+    composed (types on Gboard's letter keys by position).
+
+**lifecycle-late.e2e.ts, lifecycle-quick.e2e.ts** (each force-stops the app,
+so each runs in its own session)
+
+27. A card added just before Home survives the app being killed 5s later.
+28. **Quarantined**: the same, killed 1s after Home (inside the ~2s save
+    debounce). It lost the card in 1 of 4 runs.
+
+### Expected failures, quarantine and mutations
+
+- **Expected failures** (`knownBug()` in `helpers.ts`): the test states the
+  correct behaviour, runs, and passes while the bug reproduces, logging the
+  measurements to the console and to `tests/mobile/artifacts/known-bugs.log`.
+  If the correct behaviour starts to hold, the test **fails** and says to
+  remove the wrapper. Any other error (a timeout in setup) still fails.
+- **Quarantine**: quarantined tests are listed as pending and only run with
+  `MOBILE_QUARANTINE=1 npm run test:mobile`.
+- **Mutations**: `MOBILE_MUTATION=<name>` injects known-bad CSS from the test
+  side to prove a layout test can fail; it must make the named test fail.
+  `no-absolute` (drops the board's absolute positioning) fails test 2;
+  `no-phone-padding` fails test 18; `overflow-hidden` (the pre-0.5.0 rule,
+  with the `focusin` reset blocked) no longer fails anything on Obsidian
+  1.15.1 / WebView 133 (docs/MOBILE.md).
+
+`npm run test:mobile -- --spec ./specs/touch.e2e.ts` runs one spec file, and
+`-- --mochaOpts.grep "<title part>"` one test.
 
 A failed test saves a full-screen screenshot to
-`tests/mobile/artifacts/failed-<test>.png`. Run logs (including Appium's) go
-to `tests/mobile/artifacts/logs/`.
+`tests/mobile/artifacts/failed-<test>.png`; several tests save named
+screenshots there too. Run logs (including Appium's) go to
+`tests/mobile/artifacts/logs/`.
 
 ## Setup from scratch (Linux x86_64)
 
@@ -122,9 +199,20 @@ in `tests/mobile/.obsidian-cache/` (gitignored).
 
 ```bash
 npm run build          # the specs load this checkout's main.js/styles.css
-npm run test:mobile    # boots the emulator if needed, then runs the specs
-tests/mobile/emulator.sh stop
+npm run test:mobile    # preflight, then boot the emulator if needed, run, stop it
+node tests/mobile/run.mjs --preflight   # only report what is missing
 ```
+
+`tests/mobile/run.mjs` (shared byte-for-byte with the sibling repo) first
+checks the setup: the SDK, the AVD, `/dev/kvm` and this harness's packages,
+sourcing `~/Android/env.sh` if `ANDROID_HOME` is unset. Anything missing is
+listed with its fix, and the run exits 1, or 77 ("skipped") under
+`MOBILE_E2E_OPTIONAL=1`, which is how `npm run verify` reports the Android
+stage as skipped rather than failed. It then takes the shared emulator lock
+(`~/.cache/obsidian-e2e/emulator.lock`, with `flock -o` so a booted emulator
+does not inherit it), boots the emulator if none is running, runs the specs,
+and stops the emulator only if this run booted it. Environment switches such
+as `MOBILE_QUARANTINE` and `MOBILE_MUTATION` pass through to the specs.
 
 `tests/mobile/emulator.sh start` boots the AVD headless
 (`-no-window -gpu swiftshader_indirect -no-audio -no-boot-anim`) and waits for
@@ -138,7 +226,7 @@ Measured on a 16 GB laptop (8 GB of it in use by other things):
 | first boot of a new AVD | 67 s to `boot_completed` |
 | later cold boots | 33-56 s to `boot_completed`, then ~140 s until idle |
 | boot from the `settled` snapshot | 13 s, ~33 s until idle |
-| `npm run test:mobile`, emulator already up | 27-50 s (tests themselves 14-22 s) |
+| `npm run test:mobile`, emulator already up | about 5.5 min for the 28 tests (323-336 s in three runs) |
 
 ## What it can and cannot verify
 
@@ -180,10 +268,11 @@ Cannot, or not without more work:
   need longer to settle). Letting Appium boot the AVD
   (`appium:avd` with nothing running) lands in exactly that window, which is
   why `test:mobile` runs `emulator.sh start` first.
-- **Scope selectors to the active leaf.** `openFile()` in each test can leave
-  earlier boards open in background tabs; their elements exist but are not
-  interactable. The specs prefix everything with
-  `.workspace-leaf.mod-active`.
+- **Scope selectors to the board under test.** `openFile()` leaves earlier
+  boards open in hidden tabs, and a hidden leaf can still match
+  `.workspace-leaf.mod-active`. `openBoard()` in `helpers.ts` closes every
+  board first, opens the file and marks its view `.kb-test-leaf`; every
+  selector is scoped to that.
 - **mocha must be 10.x.** `@wdio/mocha-framework` 9 bundles mocha 10; with a
   different top-level mocha, `import { describe } from "mocha"` resolves to a
   second copy and fails with "Cannot read properties of undefined (reading

@@ -43,6 +43,12 @@ A throwaway Obsidian the suite starts and stops itself
   older engine, use an older installer (down to the app's
   `minInstallerVersion`). `require('electron').ipcRenderer.sendSync('version')`
   in the page reports the app actually loaded.
+- **Running-version check**: after startup the harness reads the app version
+  and the Electron version from the running app and fails the run if either
+  is not what was asked for (the Electron version an installer ships comes
+  from `obsidian-launcher`'s metadata cache). So "app 1.2.8 on installer
+  1.15.1" fails at once with the reason, instead of silently testing 1.15.1.
+  The run header prints both, read from the running app.
 - **Isolation**: its own `--user-data-dir` (single-instance lock,
   localStorage, vault registry) and its own `XDG_RUNTIME_DIR`, on a copy of
   the vault in `/tmp` with the plugin installed from **this checkout's**
@@ -309,6 +315,27 @@ host leaf is showing can tear the leaf down, which is one source of the
 empty-view windows described above.
 
 ---
+
+### 11. A reused editor can carry the last note's pending table rewrite
+
+Found in the sibling fleet-tables suite, where the host-note guard caught
+another note's table written into `_e2e_host.md`. Obsidian's live-preview
+table editor queues a whole-table rewrite on a `setTimeout`, with offsets
+into the note it was built for, and dispatches it to the leaf's CodeMirror
+view whenever the timer fires. `leaf.openFile()` on a markdown leaf reuses
+that view, so a rewrite that fires after the switch lands in the next note at
+the old offsets, and the view's save writes it to disk. There is nothing to
+poll for: the rewrite is an anonymous timer inside Obsidian. The fix there is
+to switch the host leaf through the empty view
+(`setViewState({type: "empty"})`, then `openFile`), so every note gets a
+fresh editor and a stale rewrite goes to a destroyed one.
+
+This suite does not need it today: no note in the test vault contains a
+table, and every switch the suite makes is between the markdown host note and
+board views, which never share an editor (a board has no CodeMirror view).
+If a fixture ever gets a Markdown table, or the suite starts switching the
+host leaf between two Markdown notes, port the empty-view switch from the
+sibling's `showInHostLeaf()`.
 
 ## Running code in the page: `evalFn`
 

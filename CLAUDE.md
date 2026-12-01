@@ -34,7 +34,14 @@ npm run lint        # eslint src/ (.ts and .svelte) + svelte-check (src) + tsc o
 npm run test:e2e    # sandboxed headless Obsidian; see below
 npm run test:e2e:live  # the Obsidian you have open; see below
 npm run test:mobile # real Obsidian Android app in an emulator (MOBILE-E2E.md)
+npm run verify      # all of the above in order: lint, unit, build, desktop e2e, Android
 ```
+
+`npm run verify` stops at the first failing stage and prints a per-stage
+summary. Without the Android setup (or with the emulator unavailable) its
+Android stage is SKIPPED with instructions, and the summary says plainly that
+this is not an Android pass; `VERIFY_REQUIRE_MOBILE=1 npm run verify` makes
+that a failure instead. `--skip mobile` / `--only lint,unit` select stages.
 
 `npm run lint` must finish with zero errors and zero warnings. It is three
 checks; run them separately (`npx eslint src/`, `npm run check`,
@@ -148,7 +155,8 @@ what needs testing. Everything in this list applies to the live target only:
 - Tags have no `v` prefix (`0.11.2`, not `v0.11.2`), and must match
   `manifest.json`.
 - The release flow is in PUBLISHING.md: `npm version --no-git-tag-version
-  <patch|minor|major>`, `npm run build`, `npm run lint && npm test && npm
-  audit`, then the release commit, a tag and a push. There are no GitHub
+  <patch|minor|major>`, `VERIFY_REQUIRE_MOBILE=1 npm run verify` (or plain
+  `npm run verify`, stating that Android was skipped, when no emulator is
+  available), `npm audit`, then the release commit, a tag and a push. There are no GitHub
   releases any more (the last was 0.6.0). Tagging and pushing are the
   maintainer's call; don't do them unless asked.
