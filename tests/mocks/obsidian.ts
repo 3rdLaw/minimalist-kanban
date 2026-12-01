@@ -170,6 +170,24 @@ export class WorkspaceLeaf {
 
 export class MarkdownView {
   file: TFile | null = null;
+  containerEl = document.createElement("div");
+
+  /** Like ItemView.addAction: a button in the view's header actions. */
+  addAction(icon: string, title: string, callback: (evt: MouseEvent) => unknown): HTMLElement {
+    let actions = this.containerEl.querySelector<HTMLElement>(".view-actions");
+    if (!actions) {
+      actions = document.createElement("div");
+      actions.className = "view-actions";
+      this.containerEl.appendChild(actions);
+    }
+    const btn = document.createElement("button");
+    btn.className = "clickable-icon view-action";
+    btn.setAttribute("aria-label", title);
+    btn.dataset.icon = icon;
+    btn.addEventListener("click", callback);
+    actions.prepend(btn);
+    return btn;
+  }
 }
 
 export const setIcon = vi.fn();

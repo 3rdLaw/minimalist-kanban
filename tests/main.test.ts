@@ -1,7 +1,7 @@
 import { describe, test, expect, vi, afterEach, afterAll } from "vitest";
 import KanbanBoardPlugin from "../src/main";
 import { KanbanView, KANBAN_VIEW_TYPE } from "../src/KanbanView";
-import { WorkspaceLeaf, TFile, MarkdownView, TextFileView, setIcon } from "obsidian";
+import { WorkspaceLeaf, TFile, MarkdownView, TextFileView } from "obsidian";
 import { fireEvent } from "@testing-library/svelte";
 import { DEFAULT_SETTINGS } from "../src/settings";
 
@@ -373,43 +373,73 @@ describe("saveSettings", () => {
 });
 
 describe("injectToggleButtons", () => {
-  test("adds a toggle button to markdown views of board files, exactly once", async () => {
-    const { plugin, app } = await makePlugin();
-    app.metadataCache.getCache.mockReturnValue(KANBAN_CACHE);
-
+  function markdownLeaf(app: ReturnType<typeof makeApp>, path: string) {
     const leaf = new WorkspaceLeaf();
     const mdView = new MarkdownView(leaf);
-    mdView.file = tfile("Board.md");
-    const actionsEl = document.createElement("div");
-    (mdView as any).actionsEl = actionsEl;
+    mdView.file = tfile(path);
     leaf.view = mdView;
     app.workspace.iterateAllLeaves.mockImplementation((cb: (l: WorkspaceLeaf) => void) =>
       cb(leaf)
     );
+    return { leaf, mdView };
+  }
+
+  test("adds a toggle action to markdown views of board files, exactly once", async () => {
+    const { plugin, app } = await makePlugin();
+    app.metadataCache.getCache.mockReturnValue(KANBAN_CACHE);
+    const { mdView } = markdownLeaf(app, "Board.md");
+    const addAction = vi.spyOn(mdView, "addAction");
 
     (plugin as any).injectToggleButtons();
     (plugin as any).injectToggleButtons();
 
-    expect(actionsEl.querySelectorAll("[data-kb-toggle]")).toHaveLength(1);
-    expect(setIcon).toHaveBeenCalled();
+    expect(addAction).toHaveBeenCalledTimes(1);
+    expect(addAction).toHaveBeenCalledWith("columns-3", "Switch to kanban view", expect.any(Function));
+    expect(mdView.containerEl.querySelectorAll("[data-kb-toggle]")).toHaveLength(1);
+  });
+
+  test("the action switches the leaf to the kanban view", async () => {
+    const { plugin, app } = await makePlugin();
+    app.metadataCache.getCache.mockReturnValue(KANBAN_CACHE);
+    const { leaf, mdView } = markdownLeaf(app, "Board.md");
+
+    (plugin as any).injectToggleButtons();
+    await fireEvent.click(mdView.containerEl.querySelector("[data-kb-toggle]")!);
+
+    expect(leaf.lastViewState).toMatchObject({ type: KANBAN_VIEW_TYPE, state: { file: "Board.md" } });
   });
 
   test("skips markdown views of non-board files", async () => {
     const { plugin, app } = await makePlugin();
-
-    const leaf = new WorkspaceLeaf();
-    const mdView = new MarkdownView(leaf);
-    mdView.file = tfile("Note.md");
-    const actionsEl = document.createElement("div");
-    (mdView as any).actionsEl = actionsEl;
-    leaf.view = mdView;
-    app.workspace.iterateAllLeaves.mockImplementation((cb: (l: WorkspaceLeaf) => void) =>
-      cb(leaf)
-    );
+    const { mdView } = markdownLeaf(app, "Note.md");
 
     (plugin as any).injectToggleButtons();
 
-    expect(actionsEl.querySelector("[data-kb-toggle]")).toBeNull();
+    expect(mdView.containerEl.querySelector("[data-kb-toggle]")).toBeNull();
+  });
+
+  test("removes the action once the view shows a file that is not a board", async () => {
+    const { plugin, app } = await makePlugin();
+    app.metadataCache.getCache.mockReturnValue(KANBAN_CACHE);
+    const { mdView } = markdownLeaf(app, "Board.md");
+    (plugin as any).injectToggleButtons();
+
+    mdView.file = tfile("Note.md");
+    app.metadataCache.getCache.mockReturnValue(null);
+    (plugin as any).injectToggleButtons();
+
+    expect(mdView.containerEl.querySelector("[data-kb-toggle]")).toBeNull();
+  });
+
+  test("unloading the plugin removes the action", async () => {
+    const { plugin, app } = await makePlugin();
+    app.metadataCache.getCache.mockReturnValue(KANBAN_CACHE);
+    const { mdView } = markdownLeaf(app, "Board.md");
+    (plugin as any).injectToggleButtons();
+
+    plugin.onunload();
+
+    expect(mdView.containerEl.querySelector("[data-kb-toggle]")).toBeNull();
   });
 });
 

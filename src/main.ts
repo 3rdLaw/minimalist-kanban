@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf, TFile, MarkdownView, setIcon, ViewState } from "obsidian";
+import { Plugin, WorkspaceLeaf, TFile, MarkdownView, ViewState } from "obsidian";
 import { around } from "monkey-around";
 import { KanbanView, KANBAN_VIEW_TYPE } from "./KanbanView";
 import { KBSettingTab, DEFAULT_SETTINGS } from "./settings";
@@ -180,25 +180,38 @@ export default class KanbanBoardPlugin extends Plugin {
     }
   }
 
+  /**
+   * Gives the Markdown view of a board a "Switch to kanban view" action, and
+   * takes it away from a Markdown view that has since moved on to a file that
+   * is not a board. Runs on every layout change, so it must be idempotent.
+   */
   private injectToggleButtons() {
     this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-      if (!(leaf.view instanceof MarkdownView)) return;
-      const file = leaf.view.file;
-      if (!file || !this.isKanbanFileSync(file.path)) return;
+      const view = leaf.view;
+      if (!(view instanceof MarkdownView)) return;
+      const existing = view.containerEl.querySelector("[data-kb-toggle]");
+      const file = view.file;
+      if (!file || !this.isKanbanFileSync(file.path)) {
+        existing?.remove();
+        return;
+      }
+      if (existing) return;
 
-      // Don't add if already present
-      const actions = (leaf.view as unknown as { actionsEl?: HTMLElement }).actionsEl;
-      if (!actions || actions.querySelector("[data-kb-toggle]")) return;
-
-      const btn = actions.createEl("a", {
-        cls: "view-action",
-        attr: { "aria-label": "Switch to kanban view", "data-kb-toggle": "1" },
-      });
-      setIcon(btn, "columns-3");
-      btn.addEventListener("click", (e) => {
-        e.preventDefault();
+      // addAction draws it as the view's own actions are drawn (a
+      // `clickable-icon view-action` button), which a hand-made element
+      // missed: it sat higher than its neighbours, in link colour.
+      const btn = view.addAction("columns-3", "Switch to kanban view", () => {
         void this.toggleView(leaf);
       });
+      btn.setAttribute("data-kb-toggle", "1");
+    });
+  }
+
+  onunload() {
+    this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+      if (leaf.view instanceof MarkdownView) {
+        leaf.view.containerEl.querySelector("[data-kb-toggle]")?.remove();
+      }
     });
   }
 

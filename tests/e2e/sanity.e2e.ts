@@ -1192,6 +1192,65 @@ test("toggling to markdown view and back restores the board", () => {
   assert.ok(cards.includes("Write tests"), `Card lost across toggle: ${cards}`);
 });
 
+/**
+ * The Markdown view's "Switch to kanban view" action, next to the view's own
+ * actions: how many there are, and whether it is drawn like its neighbours.
+ */
+function toggleActionState() {
+  return evalFn(() => {
+    const view = app.workspace.getMostRecentLeaf()?.view;
+    const actions = view?.containerEl.querySelector(".view-actions");
+    const ours = actions?.querySelectorAll<HTMLElement>("[data-kb-toggle]") ?? [];
+    const native = [...(actions?.querySelectorAll<HTMLElement>(".view-action") ?? [])].filter(
+      (el) => !el.hasAttribute("data-kb-toggle")
+    );
+    const describe = (el: HTMLElement | undefined) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return {
+        tag: el.tagName,
+        cls: el.className,
+        top: Math.round(r.top),
+        height: Math.round(r.height),
+        color: cs.color,
+        display: cs.display,
+      };
+    };
+    return {
+      type: view?.getViewType(),
+      count: ours.length,
+      ours: describe(ours[0]),
+      native: describe(native[native.length - 1]),
+    };
+  });
+}
+
+test("the Markdown view's switch-to-kanban action looks like the view's own actions", () => {
+  createBoard();
+  try {
+    for (let round = 0; round < 2; round++) {
+      cli('command id="minimalist-kanban:toggle-kanban-view"');
+      const s = waitUntil(toggleActionState, (st) => st.type === "markdown" && st.count > 0, 5000);
+      assert.equal(s.count, 1, `round ${round}: expected one toggle action: ${JSON.stringify(s)}`);
+      assert.ok(s.ours && s.native, `round ${round}: actions missing: ${JSON.stringify(s)}`);
+      assert.ok(s.ours.cls.split(" ").includes("clickable-icon"), `classes: ${JSON.stringify(s)}`);
+      assert.equal(s.ours.top, s.native.top, `misaligned: ${JSON.stringify(s)}`);
+      assert.equal(s.ours.height, s.native.height, `size: ${JSON.stringify(s)}`);
+      assert.equal(s.ours.color, s.native.color, `colour: ${JSON.stringify(s)}`);
+      assert.equal(s.ours.display, s.native.display, `display: ${JSON.stringify(s)}`);
+      // Back to the board through the action itself.
+      evalFn(() =>
+        app.workspace.getMostRecentLeaf()?.view.containerEl
+          .querySelector<HTMLElement>(".view-actions [data-kb-toggle]")?.click()
+      );
+      waitForDom(".kb-lane", "3", 8000);
+    }
+  } finally {
+    resetUiState();
+  }
+});
+
 // ── Mobile: lanes stay within viewport ──────────────────
 
 /**
