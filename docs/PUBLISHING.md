@@ -39,26 +39,20 @@ npm test
 npx vitest run tests/parser.test.ts
 ```
 
-340 tests across 10 files (parser, parser properties, reconcile, item, lane, board, link-suggest, main, kanban-view, settings). All run in jsdom with mocked Obsidian API and SortableJS.
+350 tests across 10 files (parser, parser properties, reconcile, item, lane, board, link-suggest, main, kanban-view, settings). All run in jsdom with mocked Obsidian API and SortableJS.
 
 ## E2E tests
 
-E2E tests drive a live Obsidian instance via the [Obsidian CLI](https://obsidian.md/help/Extending+Obsidian/Obsidian+CLI) (requires Obsidian 1.12+).
-
-**One-time setup:**
-
 ```bash
-./tests/e2e/setup.sh
+npm run build && npm run test:e2e   # sandboxed headless Obsidian, no setup beyond npm ci
+npm run test:mobile                 # real Obsidian Android app in an emulator
 ```
 
-Then open the test vault in Obsidian, disable restricted mode, and enable the plugin.
-
-**Running:**
-
-```bash
-# Obsidian must be running with the test vault open
-npm run test:e2e
-```
+The desktop suite downloads and starts its own pinned Obsidian, so it needs no
+running app and no display; `npm run test:e2e:live` drives the Obsidian you
+have open instead (one-time `./tests/e2e/setup.sh`, then open the test vault,
+disable restricted mode and enable the plugin). See TESTING.md. The Android
+suite needs a one-time emulator setup; see MOBILE-E2E.md.
 
 ## Creating a release
 
