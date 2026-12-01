@@ -7,7 +7,12 @@ npm run check:tests   # typecheck everything under tests/ on its own
 npm run build         # the sandbox tests this checkout's main.js
 npm run test:e2e      # a sandboxed, headless Obsidian (~45s)
 npm run test:e2e:live # the Obsidian you have open (~2 min)
+npm run test:mobile   # the real Android app in an emulator: docs/MOBILE-E2E.md
 ```
+
+This file is about the desktop suite. The Android one (real Obsidian for
+Android in an emulator, which reproduces the soft keyboard) has its own setup
+and is documented in [MOBILE-E2E.md](MOBILE-E2E.md).
 
 The e2e suite in `tests/e2e/sanity.e2e.ts` drives a real Obsidian through its
 CLI. The vault is `tests/e2e/minimalist-kanban-vault/`, tracked in git. There
@@ -74,7 +79,7 @@ below is about this target only:
   at bootstrap and by the few calls that stay on the CLI.
 - Serialise runs with any other agent driving the same app:
   `flock ~/.cache/obsidian-e2e/run.lock npm run test:e2e:live`.
-- The two mobile tests call `app.emulateMobile()`, which on this target sets a
+- The two desktop "mobile" tests call `app.emulateMobile()`, which on this target sets a
   localStorage flag shared with the maintainer's real vault and reloads their
   window. They still work here, but the sandbox, where the flag lands in its
   own throwaway user-data-dir, is where they belong.

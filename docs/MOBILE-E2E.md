@@ -1,14 +1,17 @@
-# Android e2e (draft)
+# Android e2e
 
-Status: spike. `npm run test:mobile` runs the plugin in the **real Obsidian
-Android app** (the stock APK from `obsidianmd/obsidian-releases`) inside a
-headless Android emulator, driven by
+`npm run test:mobile` runs the plugin in the **real Obsidian Android app** (the
+stock APK from `obsidianmd/obsidian-releases`) inside a headless Android
+emulator, driven by
 [wdio-obsidian-service](https://github.com/jesse-r-s-hines/wdio-obsidian-service)
-through Appium + UiAutomator2. It is separate from the desktop suite in
-TESTING.md and shares nothing with it.
+through Appium + UiAutomator2. It is the mobile half of the e2e testing; the
+desktop suite (TESTING.md) is separate and shares no code with it. Unlike the
+desktop sandbox it needs a one-time setup (below) and an emulator, so it is
+run on demand rather than on every change: run it for anything that touches
+mobile layout, the soft keyboard or touch input.
 
-It answers the question MOBILE.md said needed a real device: **the emulator
-reproduces the Android soft-keyboard behaviour.** With Gboard up,
+**The emulator reproduces the Android soft-keyboard behaviour**, which used to
+need a physical phone. With Gboard up,
 `--keyboard-height` goes from `0px` to `336.38095px`, `window.innerHeight`
 (915) and `visualViewport.height` (915.05) do not change, and Obsidian shrinks
 `.view-content` from 814 to 478 CSS px, exactly the keyboard height. That is
@@ -102,8 +105,12 @@ hand they are:
    affected; see "Dependencies" below.
 
    ```bash
-   npm install && npm --prefix tests/mobile install
+   npm ci && npm --prefix tests/mobile ci
    ```
+
+   `npm --prefix tests/mobile run check` typechecks the specs. It is not part
+   of `npm run lint`, because it needs `tests/mobile/node_modules`, which only
+   people who run this suite install.
 
 Nothing else is downloaded by hand: on the first run wdio-obsidian-service
 fetches the Obsidian APK from `obsidianmd/obsidian-releases` and Appium fetches
@@ -181,6 +188,9 @@ Cannot, or not without more work:
   different top-level mocha, `import { describe } from "mocha"` resolves to a
   second copy and fails with "Cannot read properties of undefined (reading
   'describe')".
+- **The emulator may be shared.** It is one AVD per machine, and the sibling
+  plugin's suite may be using it. Check `adb devices` before starting a run,
+  and never `emulator.sh stop` an emulator you did not start.
 - **`touchend` never reached `window`** in the drag test (3 of 3 runs), while
   `pointerup` did and the drop completed. The likely cause is that the drop
   re-renders the lane and the touch target is detached before `touchend` is

@@ -19,8 +19,8 @@ Markdown file is the source of truth for every board.
   `obsidian` CLI reports every error at exit code 0).
 - [MOBILE.md](docs/MOBILE.md): Android keyboard and phone layout. Read it before
   changing layout CSS or anything that positions UI on mobile.
-- [MOBILE-E2E.md](docs/MOBILE-E2E.md): draft. The real Obsidian Android app in
-  a headless emulator (`npm run test:mobile`); setup, limits and quirks.
+- [MOBILE-E2E.md](docs/MOBILE-E2E.md): the real Obsidian Android app in a
+  headless emulator (`npm run test:mobile`); setup, limits and quirks.
 - [PUBLISHING.md](docs/PUBLISHING.md): lint expectations, version bump, and release.
 
 ## Commands
@@ -33,6 +33,7 @@ npm test            # vitest unit suite (jsdom, mocked Obsidian + SortableJS)
 npm run lint        # eslint src/ + svelte-check (src) + tsc on tests/
 npm run test:e2e    # sandboxed headless Obsidian; see below
 npm run test:e2e:live  # the Obsidian you have open; see below
+npm run test:mobile # real Obsidian Android app in an emulator (MOBILE-E2E.md)
 ```
 
 `npm run lint` must finish with zero errors and zero warnings. It is three
@@ -111,10 +112,15 @@ what needs testing. Everything in this list applies to the live target only:
   when they can, and any text a remount destroys is handed back in a draft
   notice (ARCHITECTURE.md, constraint 7). Keep both properties when touching
   `KanbanView.setViewData`, `reconcile.ts`, or input handling.
-- **Mobile behaviour needs a real device.** `app.emulateMobile(true)` does not
-  reproduce the Android keyboard resize. Changes to keyboard handling can't be
-  verified on desktop; say so rather than claiming they work. The Android
-  emulator suite (MOBILE-E2E.md) does reproduce it, when it is set up.
+- **Verify mobile behaviour in the Android emulator.** `app.emulateMobile(true)`
+  on desktop does not reproduce the Android keyboard resize; the real Obsidian
+  Android app in an emulator does (`--keyboard-height` 0 -> 336px, viewport
+  unchanged, the view shrinks by the keyboard). Verify keyboard, touch and
+  phone-layout changes with `npm run build && npm run test:mobile`
+  (MOBILE-E2E.md). If the emulator is not set up, or is busy (`adb devices`
+  shows one you did not start: leave it alone), say the change is unverified
+  rather than claiming it works. Still beyond it: iOS, and anything
+  device-specific (a particular phone's keyboard, a newer WebView).
 - **Svelte components are plain JavaScript in legacy mode** with callback
   props (ARCHITECTURE.md, constraints 4 and 5). Don't convert them to runes or
   `lang="ts"` as a side effect of other work.
