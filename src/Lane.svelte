@@ -208,6 +208,7 @@
         data-draft-original={lane.title}
         data-draft-label="List name"
         class="kb-lane-title-input"
+        enterkeyhint="done"
       />
     {:else}
       <!-- svelte-ignore a11y-click-events-have-key-events -->

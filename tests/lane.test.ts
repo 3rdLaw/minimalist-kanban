@@ -178,7 +178,11 @@ describe("Lane", () => {
 
     // Wait for the timeout in startEditTitle
     await new Promise((r) => setTimeout(r, 10));
-    expect(container.querySelector(".kb-lane-title-input")).toBeTruthy();
+    const input = container.querySelector(".kb-lane-title-input");
+    expect(input).toBeTruthy();
+    // Enter commits the name, so the soft keyboard should say so rather
+    // than offer to move to a next field.
+    expect(input!.getAttribute("enterkeyhint")).toBe("done");
   });
 
   test("Delete list menu item dispatches lanedelete", async () => {
