@@ -42,10 +42,11 @@ if (!("activeDocument" in globalThis)) {
 if (!(Node.prototype as any).createEl) {
   (Node.prototype as any).createEl = function (
     tag: string,
-    options?: { cls?: string; attr?: Record<string, string | number> }
+    options?: { cls?: string; text?: string; attr?: Record<string, string | number> }
   ) {
     const el = document.createElement(tag);
     if (options?.cls) el.className = options.cls;
+    if (options?.text !== undefined) el.textContent = options.text;
     if (options?.attr) {
       for (const [key, value] of Object.entries(options.attr)) {
         el.setAttribute(key, String(value));
@@ -59,6 +60,18 @@ for (const [name, tag] of [["createDiv", "div"], ["createSpan", "span"]] as cons
   if (!(Node.prototype as any)[name]) {
     (Node.prototype as any)[name] = function (this: any, options?: unknown) {
       return this.createEl(tag, options);
+    };
+  }
+}
+
+// Obsidian's global createEl/createDiv/createSpan make a detached element.
+for (const [name, tag] of [["createEl", null], ["createDiv", "div"], ["createSpan", "span"]] as const) {
+  if (!(name in globalThis)) {
+    (globalThis as any)[name] = (...args: any[]) => {
+      const holder = createFragment();
+      const el = tag ? (holder as any).createEl(tag, args[0]) : (holder as any).createEl(...args);
+      holder.removeChild(el);
+      return el;
     };
   }
 }

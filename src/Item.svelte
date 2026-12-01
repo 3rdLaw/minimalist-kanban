@@ -33,7 +33,7 @@
     const title = item.title;
     // Render off-DOM: an older asynchronous render must never be able to
     // append stale content into the visible card while a newer one is pending.
-    const renderedEl = document.createElement("div");
+    const renderedEl = createDiv();
     const applyRender = () => {
       if (version !== renderVersion || title !== item.title) return;
       el.replaceChildren(...renderedEl.childNodes);
@@ -42,9 +42,9 @@
       // paragraph followed by a list, say) must keep its other blocks.
       const blocks = Array.from(el.children);
       if (blocks.length > 0 && blocks.every((b) => b.tagName === "P")) {
-        const fragment = document.createDocumentFragment();
+        const fragment = createFragment();
         blocks.forEach((p, i) => {
-          if (i > 0) fragment.appendChild(document.createElement("br"));
+          if (i > 0) fragment.createEl("br");
           fragment.append(...p.childNodes);
         });
         el.replaceChildren(fragment);
@@ -73,16 +73,11 @@
         });
       });
     };
-    const rendered = MarkdownRenderer.render(app, title, renderedEl, filePath, viewComponent);
-    if (rendered && typeof rendered.then === "function") {
-      rendered.then(applyRender, () => {
-        // Failed render: clear the memo (unless a newer render superseded
-        // this one) so the next update retries instead of staying blank.
-        if (version === renderVersion) lastRenderedTitle = "";
-      });
-    } else {
-      applyRender();
-    }
+    MarkdownRenderer.render(app, title, renderedEl, filePath, viewComponent).then(applyRender, () => {
+      // Failed render: clear the memo (unless a newer render superseded
+      // this one) so the next update retries instead of staying blank.
+      if (version === renderVersion) lastRenderedTitle = "";
+    });
   }
 
   onMount(() => {
@@ -104,8 +99,10 @@
 
   function autoResize(el) {
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + "px";
+    // Drop the inline height first so scrollHeight measures the text, not the
+    // previous size (no stylesheet sets a height, so this is height: auto).
+    el.setCssProps({ height: "" });
+    el.setCssProps({ height: el.scrollHeight + "px" });
   }
 
   function handleTitleClick(e) {
@@ -126,7 +123,7 @@
     editing = true;
     editValue = item.title;
     lastRenderedTitle = "";
-    setTimeout(() => {
+    window.setTimeout(() => {
       if (editInput) {
         autoResize(editInput);
         editInput.focus();
@@ -143,8 +140,8 @@
           // Wait for it to settle, then scroll the card into view.
           // Fire twice — the resize timing varies by device.
           const card = editInput.closest(".kb-item");
-          setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 500);
-          setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 1000);
+          window.setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 500);
+          window.setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 1000);
         }
       }
     }, 0);

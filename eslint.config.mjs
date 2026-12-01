@@ -1,7 +1,21 @@
 import tsparser from "@typescript-eslint/parser";
+import svelteParser from "svelte-eslint-parser";
 import { defineConfig } from "eslint/config";
 import globals from "globals";
 import obsidianmd from "eslint-plugin-obsidianmd";
+
+// eslint-plugin-obsidianmd's recommended config scopes its rules to JS/TS
+// file globs, so a .svelte file gets none of them even once eslint parses it.
+// These are the obsidianmd/* rules it applies to TypeScript, for reuse on the
+// components below (only the obsidianmd ones: typescript-eslint's own typed
+// rules are written for typed code, and the components are plain JS).
+const TS_FILES = "**/*.{ts,cts,mts,tsx}";
+const obsidianmdTsRules = Object.fromEntries(
+  obsidianmd.configs.recommended
+    .filter((c) => Array.isArray(c.files) && c.files.includes(TS_FILES))
+    .flatMap((c) => Object.entries(c.rules ?? {}))
+    .filter(([name]) => name.startsWith("obsidianmd/"))
+);
 
 export default defineConfig([
   ...obsidianmd.configs.recommended,
@@ -21,9 +35,30 @@ export default defineConfig([
       },
     },
     rules: {
-      "obsidianmd/sample-names": "off",
-      "obsidianmd/no-sample-code": "off",
       "require-await": "error",
+    },
+  },
+  {
+    // The components' <script> blocks: plain JavaScript (ARCHITECTURE.md,
+    // constraints 4 and 5), but parsed by typescript-eslint WITH type
+    // information, because obsidianmd/no-unsupported-api resolves every call
+    // through the type checker. Without this block eslint never opened a
+    // .svelte file, which is how MarkdownRenderer.render (Obsidian 1.3+)
+    // sat under minAppVersion 1.1.13.
+    files: ["src/**/*.svelte"],
+    languageOptions: {
+      parser: svelteParser,
+      parserOptions: {
+        parser: tsparser,
+        // tsconfig.check.json is the program svelte-check uses: it includes
+        // src/**/*.svelte with allowJs/checkJs.
+        project: "./tsconfig.check.json",
+        extraFileExtensions: [".svelte"],
+      },
+      globals: { ...globals.browser },
+    },
+    rules: {
+      ...obsidianmdTsRules,
     },
   },
   {

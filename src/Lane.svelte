@@ -94,7 +94,7 @@
   function startEditTitle() {
     titleDraft = lane.title;
     editingTitle = true;
-    setTimeout(() => titleInput?.focus(), 0);
+    window.setTimeout(() => titleInput?.focus(), 0);
   }
 
   function finishEditTitle() {

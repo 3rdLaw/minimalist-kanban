@@ -37,15 +37,18 @@ function renderItem(itemOverrides = {}, settingsOverrides = {}, extraProps = {})
 }
 
 describe("Item", () => {
-  test("renders item title", () => {
+  // MarkdownRenderer.render is asynchronous, so the text lands a microtask later.
+  test("renders item title", async () => {
     const { container } = renderItem();
+    await tick();
     expect(container.querySelector(".kb-item-title")!.textContent).toBe(
       "Test card"
     );
   });
 
-  test("renders multi-line title with whitespace preserved", () => {
+  test("renders multi-line title with whitespace preserved", async () => {
     const { container } = renderItem({ title: "Line 1\nLine 2" });
+    await tick();
     const el = container.querySelector(".kb-item-title")!;
     expect(el.textContent).toBe("Line 1\nLine 2");
   });

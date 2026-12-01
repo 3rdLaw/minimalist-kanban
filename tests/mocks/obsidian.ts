@@ -189,5 +189,8 @@ export class MarkdownRenderer {
     const p = document.createElement("p");
     p.innerHTML = html;
     el.appendChild(p);
+    // Real Obsidian (1.3.5+) returns a Promise; the content is already in
+    // place here, so the component sees it after one microtask.
+    return Promise.resolve();
   }
 }

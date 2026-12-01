@@ -30,7 +30,7 @@ npm install
 npm run build       # production bundle -> main.js (gitignored)
 npm run dev         # watch build with inline source maps
 npm test            # vitest unit suite (jsdom, mocked Obsidian + SortableJS)
-npm run lint        # eslint src/ + svelte-check (src) + tsc on tests/
+npm run lint        # eslint src/ (.ts and .svelte) + svelte-check (src) + tsc on tests/
 npm run test:e2e    # sandboxed headless Obsidian; see below
 npm run test:e2e:live  # the Obsidian you have open; see below
 npm run test:mobile # real Obsidian Android app in an emulator (MOBILE-E2E.md)
@@ -38,7 +38,11 @@ npm run test:mobile # real Obsidian Android app in an emulator (MOBILE-E2E.md)
 
 `npm run lint` must finish with zero errors and zero warnings. It is three
 checks; run them separately (`npx eslint src/`, `npm run check`,
-`npm run check:tests`) to see which one failed. A member added to the Obsidian
+`npm run check:tests`) to see which one failed. eslint lints the `.svelte`
+components with the same typed `obsidianmd/*` rules as the `.ts` files
+(including `no-unsupported-api` against `minAppVersion`); an Obsidian DOM
+helper a component starts using (`createDiv`, `createEl`, ...) needs a jsdom
+polyfill in `tests/setup.ts`. A member added to the Obsidian
 mock in `tests/mocks/obsidian.ts` needs a matching declaration in
 `tests/obsidian-mock.d.ts` (see TESTING.md, "Typechecking the tests").
 

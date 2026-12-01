@@ -70,8 +70,8 @@
       }
 
       function onFocusIn() {
-        requestAnimationFrame(resetAncestorScroll);
-        setTimeout(resetAncestorScroll, 120);
+        window.requestAnimationFrame(resetAncestorScroll);
+        window.setTimeout(resetAncestorScroll, 120);
       }
 
       boardEl.addEventListener("focusin", onFocusIn);
@@ -143,12 +143,8 @@
     const el = notice.noticeEl;
     el.replaceChildren();
     el.classList.add("kb-undo-notice");
-    const span = document.createElement("span");
-    span.textContent = message;
-    el.appendChild(span);
-    const btn = document.createElement("button");
-    btn.className = "kb-undo-btn";
-    btn.textContent = "Undo";
+    el.createSpan({ text: message });
+    const btn = el.createEl("button", { cls: "kb-undo-btn", text: "Undo" });
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       undo();
@@ -278,7 +274,7 @@
         .setTitle("Edit card")
         .setIcon("pencil")
         .onClick(() => {
-          setTimeout(() => {
+          window.setTimeout(() => {
             const el = boardEl.querySelector(
               `[data-id="${itemId}"] .kb-item-title`
             );
