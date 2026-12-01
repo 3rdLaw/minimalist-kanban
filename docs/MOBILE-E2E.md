@@ -62,8 +62,8 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
 11. Tapping a card low in a long list scrolls its editor above the keyboard,
     caret at the end (it records when Obsidian finished shrinking the view).
 12. The same, with the board held at full height until 1300ms after the focus,
-    so the view shrinks late (expected failure, see below; so is 11 when the
-    emulator shrinks the view more than 1s after the focus).
+    so the view shrinks late whatever the emulator's own timing (it checks
+    that the late resize really happened).
 13. An external write that leaves the lists alone keeps the keyboard up and
     the half-typed card.
 14. Text a remount destroyed comes back in the draft notice: Copy puts it on
@@ -102,9 +102,10 @@ so each runs in its own session)
 
 ### Expected failures, quarantine and mutations
 
-- **Expected failures** (`knownBug()` in `helpers.ts`): the test states the
-  correct behaviour, runs, and passes while the bug reproduces, logging the
-  measurements to the console and to `tests/mobile/artifacts/known-bugs.log`.
+- **Expected failures** (`knownBug()` in `helpers.ts`; no test uses it at
+  the moment): the test states the correct behaviour, runs, and passes while
+  the bug reproduces, logging the measurements to the console and to
+  `tests/mobile/artifacts/known-bugs.log`.
   If the correct behaviour starts to hold, the test **fails** and says to
   remove the wrapper. Any other error (a timeout in setup) still fails.
 - **Quarantine**: quarantined tests are listed as pending and only run with

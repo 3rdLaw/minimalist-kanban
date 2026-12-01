@@ -317,6 +317,55 @@ describe("Item", () => {
     expect(handler.mock.calls[0][0].checked).toBe(false);
   });
 
+  test("on mobile, scrolls the card into view whenever its list resizes while the keyboard opens", async () => {
+    // The keyboard shrinks the view some time after the focus; the card has
+    // to follow that resize, not fixed delays.
+    const observers: { cb: () => void; target: Element | null; disconnected: boolean }[] = [];
+    class FakeResizeObserver {
+      rec: { cb: () => void; target: Element | null; disconnected: boolean };
+      constructor(cb: () => void) {
+        this.rec = { cb, target: null, disconnected: false };
+        observers.push(this.rec);
+      }
+      observe(el: Element) { this.rec.target = el; }
+      disconnect() { this.rec.disconnected = true; }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    const list = document.createElement("div");
+    list.className = "kb-lane-items";
+    document.body.appendChild(list);
+    Platform.isMobile = true;
+    try {
+      const { container } = render(Item, {
+        target: list,
+        props: {
+          item: makeItem(), settings: defaultSettings, app: mockApp,
+          viewComponent: null, filePath: mockFilePath,
+        },
+      });
+      await fireEvent.click(container.querySelector(".kb-item-title")!);
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(observers).toHaveLength(1);
+      expect(observers[0].target).toBe(list);
+      observers[0].cb(); // the view shrinks for the keyboard
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts[0]).toBe(list.querySelector(".kb-item"));
+
+      // Leaving the editor stops following.
+      await fireEvent.blur(list.querySelector(".kb-item-edit")!);
+      expect(observers[0].disconnected).toBe(true);
+    } finally {
+      Platform.isMobile = false;
+      Element.prototype.scrollIntoView = original;
+      vi.unstubAllGlobals();
+      list.remove();
+    }
+  });
+
   test("places cursor at end on mobile when entering edit mode", async () => {
     Platform.isMobile = true;
     try {

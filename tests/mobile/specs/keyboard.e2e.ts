@@ -13,7 +13,6 @@ import {
   inLane,
   keyboardDown,
   keyboardUp,
-  knownBug,
   openBoard,
   screenshot,
   section,
@@ -203,8 +202,8 @@ describe("Keyboard, menus and notices on Android", function () {
         timeoutMsg: "the held board height was never released",
       });
     }
-    // Item.svelte scrolls the card into view 500ms and 1000ms after focusing,
-    // for the keyboard's resize; wait until the edit box has stopped moving.
+    // Item.svelte scrolls the card into view whenever its list resizes for the
+    // keyboard; wait until the edit box has stopped moving.
     let last = "";
     let edit!: Rect;
     await browser.waitUntil(
@@ -232,24 +231,19 @@ describe("Keyboard, menus and notices on Android", function () {
     assert.deepEqual([caret.start, caret.end], [caret.len, caret.len], "caret is not at the end of the text");
     assert.deepEqual(g.scrolledAncestors, [], "an ancestor of the board was scrolled");
     assert.ok(edit.top >= g.board.top - 1, `edit box top ${edit.top} above the board ${g.board.top}`);
-    // Item.svelte scrolls the card into view on fixed 500ms and 1000ms timers.
-    // Here Obsidian finishes shrinking the view for the keyboard later than
-    // that, so both calls find the card still visible and do nothing.
-    // So whether the card ends up visible depends on when the view finished
-    // shrinking relative to those timers (measured from the focus): the
-    // board's last resize is the deciding moment.
+    // When Obsidian finished shrinking the view, measured from the focus.
+    // Item.svelte used to scroll at fixed 500ms and 1000ms, and a later resize
+    // left the card under the keyboard. Logged to show what each run exercised.
     const at = (word: string) => timeline.filter((l) => l.includes(word)).map((l) => parseInt(l, 10));
     const focusAt = at("focusin")[0] ?? 0;
     const settled = Math.max(...at("board height")) - focusAt;
-    const visible = async () =>
-      assert.ok(
-        edit.bottom <= visibleBottom + 1,
-        `edit box bottom ${Math.round(edit.bottom)} is under the keyboard top ${Math.round(visibleBottom)}; ` +
-          `the board finished shrinking ${settled}ms after the focus; timeline: ${timeline.join(" | ")}`,
-      );
     console.log(`board finished shrinking ${settled}ms after the focus`);
-    if (settled > 1000) await knownBug("fixed-delay scrollIntoView loses the race with a view resize slower than 1s", visible);
-    else await visible();
+    if (slowMs) assert.ok(settled >= slowMs - 50, `the late resize was not forced: the board settled ${settled}ms after the focus`);
+    assert.ok(
+      edit.bottom <= visibleBottom + 1,
+      `edit box bottom ${Math.round(edit.bottom)} is under the keyboard top ${Math.round(visibleBottom)}; ` +
+        `the board finished shrinking ${settled}ms after the focus; timeline: ${timeline.join(" | ")}`,
+    );
   }
 
   it("scrolls a card low in a long list into view above the keyboard when it is tapped to edit", async function () {
@@ -257,7 +251,7 @@ describe("Keyboard, menus and notices on Android", function () {
   });
 
   // The board is held at full height until 1300ms after the focus, so the
-  // view shrinks after Item.svelte's last fixed-delay scrollIntoView (1000ms).
+  // view shrinks later than the 1000ms timer Item.svelte used to rely on.
   it("scrolls a card low in a long list into view when the view shrinks for the keyboard late", async function () {
     await editLowCard(1300);
   });

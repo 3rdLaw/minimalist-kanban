@@ -87,6 +87,7 @@
   // If the card unmounts mid-edit (board re-render, lane deleted), the
   // suggestion popup lives in document.body and must be removed here.
   onDestroy(() => {
+    stopFollowing?.();
     linkSuggest?.destroy();
     linkSuggest = null;
   });
@@ -135,19 +136,34 @@
         }
         linkSuggest = new LinkSuggest(app, filePath);
         linkSuggest.attach(editInput);
-        if (Platform.isMobile) {
-          // On mobile, the keyboard triggers a delayed container resize.
-          // Wait for it to settle, then scroll the card into view.
-          // Fire twice — the resize timing varies by device.
-          const card = editInput.closest(".kb-item");
-          window.setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 500);
-          window.setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 1000);
-        }
+        if (Platform.isMobile) followKeyboard(editInput.closest(".kb-item"));
       }
     }, 0);
   }
 
+  // On mobile the keyboard opens after the focus, and Obsidian shrinks the
+  // view for it some time later: 0.5s to 2.5s measured in the Android
+  // emulator. Whenever the card's list resizes while it is being edited,
+  // scroll the card back into view, rather than at guessed times that a slow
+  // keyboard outlasts. Following stops when the edit ends.
+  let stopFollowing = null;
+
+  function followKeyboard(card) {
+    stopFollowing?.();
+    const list = card?.closest(".kb-lane-items");
+    if (!card || !list || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (editing) card.scrollIntoView({ block: "nearest" });
+    });
+    observer.observe(list);
+    stopFollowing = () => {
+      observer.disconnect();
+      stopFollowing = null;
+    };
+  }
+
   function finishEdit() {
+    stopFollowing?.();
     if (!editing) return;
     editing = false;
     linkSuggest?.destroy();
@@ -166,6 +182,7 @@
       e.preventDefault();
       editInput?.blur();
     } else if (e.key === "Escape") {
+      stopFollowing?.();
       linkSuggest?.destroy();
       linkSuggest = null;
       editing = false;
