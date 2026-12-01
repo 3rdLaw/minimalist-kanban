@@ -8,7 +8,10 @@ export default defineConfig({
   plugins: [svelte()],
   test: {
     include: ["tests/**/*.test.ts"],
-    exclude: ["tests/e2e/**"],
+    // The e2e suites are not vitest's, and tests/mobile/node_modules (the
+    // Android harness's own install) ships test files of its own. Setting
+    // `exclude` replaces vitest's default, so node_modules is listed again.
+    exclude: ["tests/e2e/**", "tests/mobile/**", "**/node_modules/**"],
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     globals: true,
