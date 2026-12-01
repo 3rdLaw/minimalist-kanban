@@ -48,24 +48,40 @@ desktop session logind usually grants that through an ACL; otherwise someone
 with root must add you to the `kvm` group (`sudo usermod -aG kvm $USER`, then
 log in again).
 
-1. **A JDK (17+)**, only for `sdkmanager`/`avdmanager`. Any distribution
-   works. With Homebrew, set `HOMEBREW_NO_INSTALL_UPGRADE=1` first, or
-   `brew install openjdk@21` also upgrades every installed formula it depends
-   on (31 of them, glib and dbus included, when this was written).
+Steps 1-3 are what the maintainer's bootstrap script automates (a `setup.sh`
+kept outside this repo, with every version pinned and checksummed); done by
+hand they are:
+
+1. **A JDK (17+)**, needed by `avdmanager` and `apksigner`. An Eclipse Temurin
+   21 tarball unpacked anywhere is enough. Avoid `brew install openjdk@21`: it
+   also upgrades every installed formula it depends on (31 of them, glib and
+   dbus included, when this was written).
 
 2. **The Android SDK command-line tools**, unzipped so that
-   `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager` exists. The current zip
-   name is in `https://dl.google.com/android/repository/repository2-3.xml`
+   `$ANDROID_HOME/cmdline-tools/latest/bin/` exists. The current zip name is in
+   `https://dl.google.com/android/repository/repository2-3.xml`
    (`commandlinetools-linux-<build>_latest.zip`, with its SHA-1).
+
+   Since cmdline-tools 23, `sdkmanager` is a deprecated wrapper around the
+   "Android CLI" (`cmdline-tools/latest/bin/android`). Its first `sdk install`
+   **accepts the SDK licence without asking** and writes
+   `$ANDROID_HOME/licenses/`; `sdkmanager --licenses` is a no-op. Read the
+   terms at https://developer.android.com/studio/terms before installing. The
+   CLI unpacks itself (about 340 MB) into `~/.android/{bin,cli}` and updates
+   itself; `--no-metrics` turns its usage metrics off.
 
    ```bash
    export JAVA_HOME=...            # the JDK from step 1
    export ANDROID_HOME=$HOME/Android/Sdk
    export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-   sdkmanager --licenses           # read and accept the SDK licences
-   sdkmanager platform-tools emulator build-tools\;36.0.0 \
-     "system-images;android-36;google_apis;x86_64"
+   android --no-metrics --sdk=$ANDROID_HOME sdk install platform-tools emulator \
+     build-tools/36.0.0 system-images/android-36/google_apis/x86_64
    ```
+
+   `android sdk install <package>@<version>` takes a version, but Google's
+   repository only serves the current revision of platform-tools, the emulator
+   and the system image, so an older one cannot be installed once a newer one
+   is out.
 
 3. **The AVD.** The name `obsidian_test` is what the config expects
    (`OBSIDIAN_AVD` overrides it).
@@ -78,7 +94,8 @@ log in again).
    Then check `~/.android/avd/obsidian_test.avd/config.ini`:
    `hw.keyboard=no` (the default for `pixel_6`; with `yes` Android assumes a
    hardware keyboard and **never shows the soft keyboard**), `hw.ramSize=2G`.
-   `disk.dataPartition.size=4G` is plenty.
+   The emulator rewrites this file as `key = value` on its first boot and
+   sets the data partition to 6 GB whatever the file said (seen with 4G and 10G).
 
 4. **Node packages.** They live in `tests/mobile/package.json`, not the root
    one, so the plugin's own `npm audit` (part of the release flow) is not
