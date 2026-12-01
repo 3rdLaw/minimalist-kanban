@@ -1,7 +1,7 @@
 import { execSync } from "child_process";
 import assert from "node:assert/strict";
 import type { App, TFile, WorkspaceLeaf } from "obsidian";
-import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload } from "./bridge";
+import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload, nap } from "./bridge";
 
 /**
  * The renderer's global `app`. It exists ONLY inside functions run in the page
@@ -80,6 +80,8 @@ function cliProcess(cmd: string, retries = 2): string {
       const timedOut = err.code === "ETIMEDOUT" || err.signal === "SIGTERM" || err.signal === "SIGKILL";
       if (attempt < retries) {
         // A timeout means the app was busy; give it longer than a crash would.
+        // Genuinely time-based: a backoff before retrying a launch, with no
+        // condition to poll for.
         sleep(timedOut ? 2000 : 300);
         continue;
       }
@@ -143,9 +145,20 @@ function evalFn<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): R {
   return (JSON.parse(m[1]) as { v: R }).v;
 }
 
+/**
+ * Block for `ms` without spawning anything. Only for waits that are genuinely
+ * about time (a backoff, or waiting out a debounce to prove nothing happens);
+ * anything waiting for a condition polls it with waitUntil()/waitFor().
+ */
 function sleep(ms: number) {
-  execSync(`sleep ${ms / 1000}`);
+  nap(ms);
 }
+
+/**
+ * Interval between polls. A bridged call costs ~24ms, so polling every 500ms
+ * (as this used to) added up to half a second to every wait for nothing.
+ */
+const POLL_MS = 40;
 
 /**
  * Poll `probe()` until `predicate` accepts its result, and return that result.
@@ -165,7 +178,7 @@ function waitUntil<T>(
     } catch {
       // keep trying
     }
-    sleep(500);
+    nap(POLL_MS);
   }
   const result = probe();
   if (predicate(result)) return result;
@@ -423,6 +436,10 @@ type DragWindow = Window & { __drag: HTMLElement; __drop: HTMLElement; __dt: Dat
  * works: pointerdown arms the element (Sortable sets draggable=true), then
  * dragstart on the draggable, dragenter/dragover/drop on the target, and
  * dragend — each stage in its own eval so Sortable sees separate turns.
+ * Between stages it polls for the state SortableJS sets when it has taken the
+ * previous one: `sortable-chosen` once pointerdown armed the element, and
+ * `sortable-ghost` once its deferred (_nextTick) drag start has run — a
+ * dragover that arrives before then is ignored.
  *
  * arm:  element receiving pointerdown (the drag handle, or the card)
  * drag: the draggable element (the lane, or the card)
@@ -452,7 +469,7 @@ function synthDrag(arm: DragTarget, drag: DragTarget, drop: DragTarget, at: "bot
       bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5, button: 0,
     }));
   }, arm, drag, drop);
-  sleep(200);
+  waitDragClass("sortable-chosen");
   evalFn(() => {
     const w = window as unknown as DragWindow;
     const r = w.__drag.getBoundingClientRect();
@@ -461,7 +478,7 @@ function synthDrag(arm: DragTarget, drag: DragTarget, drop: DragTarget, at: "bot
       dataTransfer: w.__dt,
     }));
   });
-  sleep(200);
+  waitDragClass("sortable-ghost");
   evalFn((where: "bottom" | "right") => {
     const w = window as unknown as DragWindow;
     const t = w.__drop.getBoundingClientRect();
@@ -479,6 +496,16 @@ function synthDrag(arm: DragTarget, drag: DragTarget, drop: DragTarget, at: "bot
   }, at);
 }
 
+/** Poll until synthDrag's dragged element carries `cls`. */
+function waitDragClass(cls: string): void {
+  waitUntil(
+    () => evalFn((c: string) =>
+      !!(window as unknown as DragWindow).__drag?.classList.contains(c), cls),
+    (has) => has,
+    3000
+  );
+}
+
 function findCard(title: string): string {
   return `[...document.querySelectorAll('.kb-item')].find(i => i.querySelector('.kb-item-title')?.textContent.trim() === '${title}')`;
 }
@@ -489,9 +516,21 @@ function createBoard() {
   waitForDom(".kb-lane", "3", 8000);
 }
 
+/**
+ * Click the open menu's item called `label`, polling until the menu shows it,
+ * so callers need not guess how long the menu takes to open.
+ */
 function clickMenuItem(label: string) {
-  evaluate(
-    `[...document.querySelectorAll('.menu-item-title')].find(el => el.textContent === '${label}').closest('.menu-item').click()`
+  waitUntil(
+    () => evalFn((l: string) => {
+      const title = [...document.querySelectorAll(".menu-item-title")].find((el) => el.textContent === l);
+      const item = title?.closest<HTMLElement>(".menu-item");
+      if (!item) return false;
+      item.click();
+      return true;
+    }, label),
+    (clicked) => clicked,
+    3000
   );
 }
 
@@ -709,7 +748,6 @@ test("deleting a card via context menu removes it", () => {
 
   // Open the first card's context menu
   evaluate("document.querySelector('.kb-item .kb-menu-btn').click()");
-  sleep(300);
 
   // Click "Delete card" in the menu
   clickMenuItem("Delete card");
@@ -737,7 +775,6 @@ test("undo: deleting a card shows toast, clicking Undo restores card", () => {
     "const card = [...document.querySelectorAll('.kb-item')].find(c => c.querySelector('.kb-item-title')?.textContent.trim() === 'Walk the dog')",
     "card.querySelector('.kb-menu-btn').click()",
   ].join("; "));
-  sleep(300);
 
   clickMenuItem("Delete card");
 
@@ -811,6 +848,22 @@ test("toggling to markdown view and back restores the board", () => {
 
 // ── Mobile: lanes stay within viewport ──────────────────
 
+/**
+ * Wait for the renderer to come back from emulateMobile()'s page reload in the
+ * requested mode. The first call after the reload reinstalls the bridge's
+ * poller, which bridge.ts already retries while the page is still loading.
+ */
+function waitForMobile(on: boolean): void {
+  waitUntil(
+    () => evalFn(() => ({
+      mobile: document.body.classList.contains("is-mobile"),
+      ready: app.workspace.layoutReady,
+    })),
+    (s) => s.mobile === on && s.ready,
+    15000
+  );
+}
+
 test("mobile mode: lanes do not extend past board bottom", () => {
   createBoard();
   // emulateMobile ends in window.location.reload(), which takes the bridge's
@@ -819,7 +872,7 @@ test("mobile mode: lanes do not extend past board bottom", () => {
   bridgeExpectReload();
   evaluate("app.emulateMobile(true)");
   try {
-    sleep(500);
+    waitForMobile(true);
     // Reload plugin so mobile styles take effect on the view
     cli("plugin:reload id=minimalist-kanban");
     waitForDom(".kb-lane", "3", 8000);
@@ -846,7 +899,7 @@ test("mobile mode: lanes do not extend past board bottom", () => {
     // rather than at the end of the happy path.
     bridgeExpectReload();
     evaluate("app.emulateMobile(false)");
-    sleep(300);
+    waitForMobile(false);
     cli("plugin:reload id=minimalist-kanban");
     waitForDom(".kb-lane", "3", 8000);
   }
@@ -864,7 +917,14 @@ test("adding cards scrolls the lane to show the new item", () => {
       "ta.dispatchEvent(new Event('input', {bubbles:true}))",
       "ta.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))",
     ].join("; "));
-    sleep(150);
+    // Each card must land before the next is typed into the same box.
+    waitUntil(
+      () => evalFn((t: string) =>
+        [...document.querySelectorAll(".kb-item-title")].some((e) => e.textContent?.trim() === t),
+        `Scroll test ${i}`),
+      (found) => found,
+      5000
+    );
   }
 
   // Wait for the last card to appear
@@ -958,10 +1018,13 @@ test("link suggest: [[ triggers file autocomplete in card edit", () => {
   evaluate(
     "document.querySelector('.kb-item-edit').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))"
   );
-  sleep(300);
 
-  // Verify the accepted suggestion landed, open editor or committed card
-  const accepted = cardTextAfterAccept();
+  // Verify the accepted suggestion landed, open editor or committed card.
+  // Polled: the text before Enter is "[[Link", so this cannot pass early.
+  let accepted = cardTextAfterAccept();
+  try {
+    accepted = waitUntil(cardTextAfterAccept, (a) => a.text.includes("[[Link Target]]"), 3000);
+  } catch { /* asserted below, with the state */ }
   assert.ok(
     accepted.text.includes("[[Link Target]]"),
     `Expected [[Link Target]] after accept. State: ${accepted.state}`
@@ -969,18 +1032,20 @@ test("link suggest: [[ triggers file autocomplete in card edit", () => {
 
   // Verify suggest popup is hidden. A popup that was removed outright is also
   // hidden — reading .classList off null used to throw here instead.
-  const hasActive = evaluate(
-    "(() => { const el = document.querySelector('.kb-link-suggest');" +
-    " return el ? el.classList.contains('is-active') : false; })()"
-  );
-  assert.ok(hasActive.includes("false"), "Suggest should not have is-active class after accept");
+  const suggestActive = () => evalFn(() => {
+    const el = document.querySelector(".kb-link-suggest");
+    return el ? el.classList.contains("is-active") : false;
+  });
+  let hasActive = suggestActive();
+  try { hasActive = waitUntil(suggestActive, (a) => !a, 3000); } catch { /* asserted below */ }
+  assert.ok(!hasActive, "Suggest should not have is-active class after accept");
 
   // Escape to cancel edit without saving — no-op if Enter already committed it
   evaluate(
     "const ta = document.querySelector('.kb-item-edit');" +
     " if (ta) ta.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}))"
   );
-  sleep(200);
+  waitFor('dev:dom selector=".kb-item-edit" total', (o) => o.includes("No elements found"), 3000);
 });
 
 test("link suggest: # shows heading autocomplete", () => {
@@ -1020,10 +1085,17 @@ test("link suggest: # shows heading autocomplete", () => {
   evaluate(
     "document.querySelector('.kb-item-edit').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))"
   );
-  sleep(300);
 
-  // Verify the heading link landed, open editor or committed card
-  const accepted = cardTextAfterAccept();
+  // Verify the heading link landed, open editor or committed card. Polled; the
+  // text before Enter is "[[Link Target#", so this cannot pass early.
+  let accepted = cardTextAfterAccept();
+  try {
+    accepted = waitUntil(
+      cardTextAfterAccept,
+      (a) => a.text.includes("[[Link Target#Important Section]]"),
+      3000
+    );
+  } catch { /* asserted below, with the state */ }
   assert.ok(
     accepted.text.includes("[[Link Target#Important Section]]"),
     `Expected heading link after accept. State: ${accepted.state}`
@@ -1034,7 +1106,7 @@ test("link suggest: # shows heading autocomplete", () => {
     "const ta = document.querySelector('.kb-item-edit');" +
     " if (ta) ta.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}))"
   );
-  sleep(200);
+  waitFor('dev:dom selector=".kb-item-edit" total', (o) => o.includes("No elements found"), 3000);
   // The helper note is not deleted here. An inline cleanup only runs when the
   // test reaches it, which is exactly what leaked "Link Target.md" when this
   // test flaked — and the next run's `create` then made "Link Target 1.md".
@@ -1224,7 +1296,6 @@ const ACTIONS_PATH = `${ACTIONS_FILE}.md`;
 
 function openCardMenu(title: string) {
   evaluate(`${findCard(title)}.querySelector('.kb-menu-btn').click()`);
-  sleep(300);
 }
 
 test("context menu: duplicate card", () => {
@@ -1341,7 +1412,6 @@ test("archive card: archive, undo, re-archive, then restore", () => {
 
     // And restore it out of the archive again
     evaluate("document.querySelector('.kb-archive-item .kb-menu-btn').click()");
-    sleep(300);
     clickMenuItem("Restore card");
     saved = waitFor(
       `read path="${ACTIONS_PATH}"`,
@@ -1361,7 +1431,6 @@ test("lane delete shows undo toast and restores lane with cards", () => {
   evaluate(
     "[...document.querySelectorAll('.kb-lane')].find(l => l.querySelector('.kb-lane-title').textContent === 'Two').querySelector('.kb-lane-header .kb-menu-btn').click()"
   );
-  sleep(300);
   clickMenuItem("Delete list");
   waitFor('dev:dom selector=".kb-lane" total', (o) => o.includes("1"), 5000);
   waitFor(`read path="${ACTIONS_PATH}"`, (c) => !c.includes("## Two"), 8000);
@@ -1506,6 +1575,8 @@ test("external change: an inline card edit cut off by a remount cannot revert th
     assert.equal(domTotal(".kb-draft-notice"), "1", `Expected one draft notice, got: ${notices}`);
     assert.ok(notices.includes("alpha, edited locally"), `Edit text not handed back: ${notices}`);
     // Past the 2s save debounce: a revert would have been written by now.
+    // Genuinely time-based: this proves something does NOT happen, so there
+    // is no condition to poll for.
     sleep(3000);
     const saved = cli(`read path="${ACTIONS_PATH}"`);
     assert.ok(saved.includes("## Two renamed"), `Remote rename reverted:\n${saved}`);
@@ -1524,7 +1595,7 @@ test("external change: mobile layout keeps the half-typed card too", () => {
   bridgeExpectReload();
   evaluate("app.emulateMobile(true)");
   try {
-    sleep(500);
+    waitForMobile(true);
     cli("plugin:reload id=minimalist-kanban");
     showInHostLeaf(TEST_PATH);
     waitForDom(".kb-lane", "3", 8000);
@@ -1535,7 +1606,7 @@ test("external change: mobile layout keeps the half-typed card too", () => {
   } finally {
     bridgeExpectReload();
     evaluate("app.emulateMobile(false)");
-    sleep(300);
+    waitForMobile(false);
     cli("plugin:reload id=minimalist-kanban");
   }
 });
@@ -1552,6 +1623,8 @@ test("external change: a lane rename remounts and hands back the half-typed card
     // Obsidian hides a notice on any click inside it; this one holds the only
     // copy of the text, so a click on the text must leave it up.
     evaluate("document.querySelector('.kb-draft-row span').click()");
+    // Genuinely time-based: proving the notice does NOT go away, so there is
+    // no condition to poll for. Obsidian's hide would have run by now.
     sleep(500);
     assert.equal(domTotal(".kb-draft-notice"), "1", "A click on the rescued text dismissed the notice");
     evaluate("document.querySelector('.kb-draft-dismiss').click()");
