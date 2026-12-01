@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import type { App, TFile, WorkspaceLeaf } from "obsidian";
+import type { App, FileSystemAdapter, MarkdownView, TFile, WorkspaceLeaf } from "obsidian";
 import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload, nap } from "./bridge";
 import { openTarget } from "./obsidian-target";
 
@@ -866,31 +866,131 @@ let skipped = 0;
  */
 const E2E_FILTER = process.env.E2E?.toLowerCase() ?? "";
 
+// ── Host-note guard ─────────────────────────────────────
+
+/** The host note as the run found it on disk; null if it could not be read. */
+let hostBaseline: string | null = null;
+/** The host note's path on disk (the vault, or the sandbox's copy of it). */
+let hostDiskPath: string | null = null;
+
+function recordHostBaseline(): void {
+  try {
+    const base = evalFn(() => (app.vault.adapter as FileSystemAdapter).getBasePath?.() ?? null);
+    hostDiskPath = base ? path.join(base, HOST_PATH) : null;
+    hostBaseline = hostDiskPath ? fs.readFileSync(hostDiskPath, "utf-8") : null;
+  } catch {
+    hostBaseline = null;
+  }
+}
+
+/**
+ * The host note's text: as an open editor holds it when a leaf has it loaded
+ * (so an unsaved edit counts), else as it is on disk. An editor reporting ""
+ * reads as not loaded: straight after a leaf switches back, the view reports
+ * "" until the file's data arrives, and the fixture is never legitimately
+ * empty.
+ */
+function hostText(): { text: string | null; inEditor: boolean } {
+  const inEditor = evalFn((hostPath: string) => {
+    const leaf = app.workspace.getLeavesOfType("markdown")
+      .find((l) => (l.view as MarkdownView).file?.path === hostPath);
+    const text = leaf ? (leaf.view as MarkdownView).getViewData() : "";
+    return text === "" ? null : text;
+  }, HOST_PATH);
+  if (inEditor !== null) return { text: inEditor, inEditor: true };
+  try {
+    return { text: hostDiskPath ? fs.readFileSync(hostDiskPath, "utf-8") : null, inEditor: false };
+  } catch {
+    return { text: null, inEditor: false };
+  }
+}
+
+/**
+ * If the host note no longer matches the run's baseline, put it back and say
+ * how it differed. The host leaf shows every board in turn, so a stray
+ * keystroke while the window is raised (live), or a write that lands in the
+ * wrong note, would otherwise end up in the committed fixture unnoticed.
+ */
+function checkHostNote(): string | null {
+  const baseline = hostBaseline;
+  if (baseline === null) return null;
+  let current: { text: string | null; inEditor: boolean };
+  try {
+    // A mismatch must persist: a view that is mid-load can briefly disagree.
+    waitUntil(hostText, (t) => t.text === null || t.text === baseline, 500);
+    return null;
+  } catch {
+    try { current = hostText(); } catch { return null; }
+  }
+  if (current.text === null || current.text === baseline) return null;
+  const was = baseline.split("\n");
+  const now = current.text.split("\n");
+  let line = 0;
+  while (line < was.length && line < now.length && was[line] === now[line]) line++;
+  try {
+    evalFn((hostPath: string, content: string) => {
+      const leaf = app.workspace.getLeavesOfType("markdown")
+        .find((l) => (l.view as MarkdownView).file?.path === hostPath);
+      if (leaf) {
+        (leaf.view as MarkdownView).editor.setValue(content);
+        return;
+      }
+      const f = app.vault.getAbstractFileByPath(hostPath);
+      if (f) void app.vault.modify(f as TFile, content);
+    }, HOST_PATH, baseline);
+  } catch { /* reported below either way */ }
+  return (
+    `The host note ${HOST_PATH} changed during this test (or from a write still in flight from the ` +
+    `one before), and was put back. A stray keystroke while the window was raised, or a write that ` +
+    `landed in the wrong note. First difference at line ${line + 1}:\n` +
+    `  was: ${JSON.stringify(was[line] ?? "(end of note)")}\n` +
+    `  now: ${JSON.stringify(now[line] ?? "(end of note)")}`
+  );
+}
+
+/** For the host-note guard: a write can land after the test that caused it. */
+let previousTest = "";
+
 function test(name: string, fn: () => void) {
   if (E2E_FILTER && !name.toLowerCase().includes(E2E_FILTER)) {
     skipped++;
     return;
   }
+  // PASS/FAIL is printed after cleanup, so a host-note write that lands
+  // during cleanup can still fail the test that caused it.
+  let failure: string | null = null;
+  let artifact: string | null = null;
   try {
     fn();
-    console.log(`  PASS  ${name}`);
-    passed++;
-  } catch (err: any) {
-    console.log(`  FAIL  ${name}`);
-    // Every line, not just the first: cli() puts the failing command on line
-    // one and the diagnostic (status/code/signal/message/stdout/stderr) after
-    // it, and that is usually the only thing that says WHY a run failed.
-    for (const line of String(err.message).split("\n")) console.log(`        ${line}`);
-    // Before the finally's resetUiState(), which tidies away the open editor
-    // or menu that may be the whole explanation.
-    const captured = captureFailure(name, err);
-    console.log(`        renderer state: ${captured ?? "(capture failed)"}`);
-    failed++;
+  } catch (err: unknown) {
+    failure = String((err as Error)?.message ?? err);
+    // Before resetUiState() below, which tidies away the open editor or menu
+    // that may be the whole explanation.
+    artifact = captureFailure(name, err);
   } finally {
     // Runs on pass too: a test that returns early can leave an editor open
     // just as easily as one that throws.
     resetUiState();
   }
+  let hostChange = checkHostNote();
+  if (hostChange && previousTest) hostChange += `\n  (previous test: "${previousTest}")`;
+  previousTest = name;
+  if (hostChange) {
+    failure = failure ? `${failure}\n${hostChange}` : hostChange;
+    if (!artifact) artifact = captureFailure(name, new Error(hostChange));
+  }
+  if (failure === null) {
+    console.log(`  PASS  ${name}`);
+    passed++;
+    return;
+  }
+  console.log(`  FAIL  ${name}`);
+  // Every line, not just the first: cli() puts the failing command on line
+  // one and the diagnostic (status/code/signal/message/stdout/stderr) after
+  // it, and that is usually the only thing that says WHY a run failed.
+  for (const line of failure.split("\n")) console.log(`        ${line}`);
+  console.log(`        renderer state: ${artifact ?? "(capture failed)"}`);
+  failed++;
 }
 
 // ── Tests ───────────────────────────────────────────────
@@ -900,6 +1000,7 @@ if (E2E_FILTER) console.log(`  Filter: "${E2E_FILTER}"\n`);
 
 cleanup();
 bootstrapHostLeaf();
+recordHostBaseline();
 resetPluginSettings();
 
 // ── Plugin lifecycle ────────────────────────────────────
