@@ -580,29 +580,74 @@ export async function tapDevice(p: Pt): Promise<void> {
   });
 }
 
+const GBOARD_PACKAGE = "com.google.android.inputmethod.latin";
+
 /**
- * Taps Gboard's own keys. UiAutomator2 cannot see Gboard's keys (its page
- * source holds only Obsidian's window), so they are located by position: the
- * stock QWERTY layout of the API 36 image's Gboard, as fractions of the
- * keyboard's size, measured from a screenshot. Another keyboard, layout or
- * Gboard version breaks this; see the quarantine note on the test.
+ * Gboard's keys as UiAutomator sees them: key -> centre in device pixels.
+ * Gboard exposes every key as an accessibility node (content-desc "q", "Space",
+ * "Send"/"Done"/"Next"/"Enter", ...), but only in the keyboard's own window,
+ * which UiAutomator2 leaves out of the page source unless its
+ * `enableMultiWindows` setting is on. Letters are keyed by their lower-case
+ * content-desc (it turns upper-case with Shift), Enter/the action key as "\n"
+ * (resource-id key_pos_ime_action, whatever its label), Space as " ".
  */
-export async function gboard(keys: string, keyboardHeightCss: number): Promise<void> {
+export async function gboardKeys(): Promise<Map<string, Pt>> {
+  const xml = await inNative(async () => {
+    await browser.updateSettings({ enableMultiWindows: true });
+    try {
+      return await browser.getPageSource();
+    } finally {
+      await browser.updateSettings({ enableMultiWindows: false });
+    }
+  });
+  const keys = new Map<string, Pt>();
+  for (const [, attrs] of xml.matchAll(/<[\w.$]+ ([^>]*?)\/?>/g)) {
+    const a = Object.fromEntries(Array.from(attrs.matchAll(/([\w-]+)="([^"]*)"/g), (m) => [m[1], m[2]]));
+    if (a.package !== GBOARD_PACKAGE || a.clickable !== "true") continue;
+    const b = /^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/.exec(a.bounds ?? "");
+    if (!b) continue;
+    const at = { x: (+b[1] + +b[3]) / 2, y: (+b[2] + +b[4]) / 2 };
+    const id = (a["resource-id"] ?? "").split("/").pop();
+    const desc = a["content-desc"] ?? "";
+    if (id === "key_pos_ime_action") keys.set("\n", at);
+    else if (id === "key_pos_space") keys.set(" ", at);
+    else if (/^\p{L}$/u.test(desc)) keys.set(desc.toLowerCase(), at);
+  }
+  return keys;
+}
+
+/**
+ * Where Gboard's key `k` is when UiAutomator does not report it: the stock
+ * QWERTY layout of the API 36 image's Gboard, as fractions of the keyboard's
+ * size, measured from a screenshot. Only a fallback; another layout or Gboard
+ * version moves the keys.
+ */
+async function gboardKeyByPosition(k: string, keyboardHeightCss: number): Promise<Pt> {
   const { width, height } = await inNative(() => browser.getWindowSize());
   const dpr = await browser.execute(() => window.devicePixelRatio);
   const kbH = keyboardHeightCss * dpr;
   const top = height - kbH;
   const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
   const rowY = [0.224, 0.4, 0.575, 0.751].map((f) => top + f * kbH);
+  if (k === "\n") return { x: 0.92 * width, y: rowY[3] };
+  if (k === " ") return { x: 0.55 * width, y: rowY[3] };
+  const r = rows.findIndex((row) => row.includes(k));
+  if (r < 0) throw new Error(`no Gboard key for ${JSON.stringify(k)}`);
+  return { x: ((rows[r].indexOf(k) + [0.5, 1, 2][r]) / 10) * width, y: rowY[r] };
+}
+
+/**
+ * Taps Gboard's own keys ("\n" is the action key: Enter, Send, Done...), found
+ * through UiAutomator (gboardKeys); a key it does not report is tapped by
+ * position instead, and the fallback is logged.
+ */
+export async function gboard(keys: string, keyboardHeightCss: number): Promise<void> {
+  const found = await gboardKeys();
   for (const k of keys) {
-    let at: Pt;
-    if (k === "\n") at = { x: 0.92 * width, y: rowY[3] };
-    else if (k === " ") at = { x: 0.55 * width, y: rowY[3] };
-    else {
-      const r = rows.findIndex((row) => row.includes(k));
-      if (r < 0) throw new Error(`no Gboard key for ${JSON.stringify(k)}`);
-      const i = rows[r].indexOf(k);
-      at = { x: ((i + [0.5, 1, 2][r]) / 10) * width, y: rowY[r] };
+    let at = found.get(k);
+    if (!at) {
+      console.log(`gboard: no accessibility node for ${JSON.stringify(k)}; tapping it by position`);
+      at = await gboardKeyByPosition(k, keyboardHeightCss);
     }
     await tapDevice(at);
   }

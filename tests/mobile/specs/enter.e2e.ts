@@ -359,10 +359,10 @@ describe("Enter key and submit button on Android", function () {
     });
   });
 
-  // Quarantined: types on Gboard's letter keys by position (see gboard()),
-  // which holds only for this emulator image's Gboard. MOBILE_QUARANTINE=1.
-  (process.env.MOBILE_QUARANTINE === "1" ? it : it.skip)(
-    "[quarantined] setting off: adds a card with Gboard's Enter while the typed word is still being composed",
+  // Types on Gboard's letter keys (real IME input), found through UiAutomator
+  // (see gboard()).
+  it(
+    "setting off: adds a card with Gboard's Enter while the typed word is still being composed",
     async function () {
       await withMobileNewline(false, async () => {
         const kb = await focusAddBox();

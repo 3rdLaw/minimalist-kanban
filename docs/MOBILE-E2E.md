@@ -90,8 +90,8 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
     the line break.
 26. Setting on: the check button is above the keyboard and inside its list,
     and a tap on the card's ⋮ next to it still opens the menu.
-27. **Quarantined**: Enter on Gboard while the typed word is still being
-    composed (types on Gboard's letter keys by position).
+27. Setting off: Enter on Gboard while the typed word is still being
+    composed (types on Gboard's own letter keys; see "Gboard's keys" below).
 
 **lifecycle-late.e2e.ts, lifecycle-quick.e2e.ts, lifecycle-instant.e2e.ts**
 (each force-stops the app, so each runs in its own session; the timing of
@@ -117,8 +117,10 @@ background")
   If the correct behaviour starts to hold, the test **fails** and says to
   remove the wrapper. Any other error (a timeout in setup) still fails.
 - **Quarantine**: quarantined tests are listed as pending and only run with
-  `MOBILE_QUARANTINE=1 npm run test:mobile`. Two are: 27 (Enter while Gboard
-  is still composing) and 30 (killed 300ms after Home). Test 29, killed 1s
+  `MOBILE_QUARANTINE=1 npm run test:mobile`. One is: 30 (killed 300ms after
+  Home). Test 27 (Enter while Gboard is still composing) was quarantined
+  while it tapped the keys by screen position, and was released once it found
+  them through UiAutomator. Test 29, killed 1s
   after Home, was quarantined after losing the card in 1 of 4 runs and was
   released once the plugin saved on `visibilitychange`.
 - **Mutations**: `MOBILE_MUTATION=<name>` injects known-bad CSS from the test
@@ -285,6 +287,17 @@ Cannot, or not without more work:
   need longer to settle). Letting Appium boot the AVD
   (`appium:avd` with nothing running) lands in exactly that window, which is
   why `test:mobile` runs `emulator.sh start` first.
+- **Gboard's keys.** `gboard()` in `helpers.ts` taps Gboard's own keys
+  (the action key, Space, letters). Gboard exposes each key as an
+  accessibility node (content-desc `q`, `Space`, `Send`, ...; the action key
+  has resource-id `key_pos_ime_action` whatever its label), but in the
+  keyboard's own window, which UiAutomator2 leaves out of the page source
+  unless its `enableMultiWindows` setting is on; `gboardKeys()` turns it on
+  for one page-source read. A key not found there is tapped by its position
+  on the API 36 image's QWERTY layout instead, and the run log says so
+  ("tapping it by position"). The letter keys' resource-ids differ between
+  Gboard versions (`key_pos_0_0` on 15.x, `D01` on 17.x), so letters are
+  matched by content-desc.
 - **Scope selectors to the board under test.** `openFile()` leaves earlier
   boards open in hidden tabs, and a hidden leaf can still match
   `.workspace-leaf.mod-active`. `openBoard()` in `helpers.ts` closes every
