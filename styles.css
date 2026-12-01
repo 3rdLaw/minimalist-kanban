@@ -48,8 +48,13 @@
   opacity: 0.7;
 }
 
+/* min-width: 0 lets the title shrink below its longest word, and
+   overflow-wrap breaks a name with no spaces, so the count and menu button
+   stay in the header however long the name is. */
 .kb-lane-title {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -65,6 +70,7 @@
 
 .kb-lane-title-input {
   flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   background: var(--background-primary);

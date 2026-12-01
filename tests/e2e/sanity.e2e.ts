@@ -1251,6 +1251,71 @@ test("the Markdown view's switch-to-kanban action looks like the view's own acti
   }
 });
 
+// ── Card and list layout ────────────────────────────────
+
+const LAYOUT_FILE = "E2E Layout Test";
+const LAYOUT_PATH = `${LAYOUT_FILE}.md`;
+
+/** Lane titles and cards whose rendering the layout tests measure. */
+const LAYOUT_CONTENT = [
+  "---", "kanban-plugin: board", "---", "",
+  "## Supercalifragilisticexpialidocious_unbroken_list_name_without_spaces",
+  "- [ ] short",
+  "",
+  "## Blocks",
+  "- [ ] Plain first", "  second line", "  third line",
+  "- [ ] Nested list", "  - child a", "  - child b",
+  "- [ ] Code block", "  ```js", "  const x = 1;", "  ```",
+  "- [ ] > quote in card",
+  "- [ ] 1. numbered looking",
+  "- [ ] مرحبا بالعالم هذا نص عربي",
+  "- [ ] שלום עולם mixed with English",
+  "",
+].join("\n");
+
+/**
+ * Create the layout board and show it. Its content (backticks, `>`, RTL text)
+ * would not survive the CLI's shell-quoted `create content=`, so the note is
+ * created empty and the text written through the vault API.
+ */
+function setupLayoutBoard(): void {
+  createNote(LAYOUT_FILE, "");
+  evalFn((p: string, c: string) => {
+    const f = app.vault.getAbstractFileByPath(p) as TFile | null;
+    if (!f) throw new Error(`setupLayoutBoard: no file ${p}`);
+    void app.vault.modify(f, c);
+  }, LAYOUT_PATH, LAYOUT_CONTENT);
+  waitFor(`read path="${LAYOUT_PATH}"`, (c) => c.includes("## Blocks"), 5000);
+  showInHostLeaf(LAYOUT_PATH);
+  waitForDom(".kb-lane", "2", 8000);
+}
+
+test("layout: a long unbroken list name wraps, keeping the count and menu in the list", () => {
+  setupLayoutBoard();
+  const lanes = evalFn(() =>
+    [...document.querySelectorAll<HTMLElement>(".kb-lane")].map((lane) => {
+      const edge = (sel: string) => {
+        const r = lane.querySelector(sel)?.getBoundingClientRect();
+        return r ? { left: Math.round(r.left), right: Math.round(r.right) } : null;
+      };
+      return {
+        name: lane.querySelector(".kb-lane-title")?.textContent?.slice(0, 12),
+        lane: edge(".kb-lane-header"),
+        title: edge(".kb-lane-title"),
+        count: edge(".kb-lane-count"),
+        menu: edge(".kb-lane-header .kb-menu-btn"),
+      };
+    })
+  );
+  for (const l of lanes) {
+    const msg = JSON.stringify(lanes);
+    assert.ok(l.lane && l.title && l.count && l.menu, `header parts missing: ${msg}`);
+    assert.ok(l.title.right <= l.count.left, `title runs into the count: ${msg}`);
+    assert.ok(l.count.right <= l.menu.left, `count runs into the menu: ${msg}`);
+    assert.ok(l.menu.right <= l.lane.right, `menu outside the list: ${msg}`);
+  }
+});
+
 // ── Mobile: lanes stay within viewport ──────────────────
 
 /**
