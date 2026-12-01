@@ -122,7 +122,13 @@ describe("Keyboard, menus and notices on Android", function () {
     await browser.execute(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))).catch(() => {});
   });
 
-  it("scrolls a card low in a long list into view above the keyboard when it is tapped to edit", async function () {
+  /**
+   * Taps a card low in a long list and checks its editor ends up above the
+   * keyboard, caret at the end. `slowMs` holds the board at its full height
+   * until that long after the focus, standing in for a phone (or a busy
+   * emulator) on which Obsidian shrinks the view late.
+   */
+  async function editLowCard(slowMs?: number): Promise<void> {
     await open(LONG);
     await keyboardDown();
     // Scroll Backlog to its end with real swipes, so its last cards sit near
@@ -153,10 +159,15 @@ describe("Keyboard, menus and notices on Android", function () {
     // Timeline (page clock): the tap, every --keyboard-height change and every
     // scroll of the list, to tell a missed scrollIntoView from a slow keyboard.
     await browser.execute(() => {
-      const w = window as unknown as { __kbTimeline: string[] };
+      // Listeners from an earlier test on the same page stay attached; only
+      // the latest generation may write.
+      const w = window as unknown as { __kbTimeline: string[]; __kbGen?: number };
       w.__kbTimeline = [];
+      const gen = (w.__kbGen = (w.__kbGen ?? 0) + 1);
       const t0 = { v: 0 };
-      const log = (s: string) => w.__kbTimeline.push(`${Math.round(performance.now() - t0.v)}ms ${s}`);
+      const log = (s: string) => {
+        if (w.__kbGen === gen) w.__kbTimeline.push(`${Math.round(performance.now() - t0.v)}ms ${s}`);
+      };
       document.addEventListener("pointerdown", () => { t0.v = performance.now(); log("pointerdown"); }, { capture: true, once: true });
       document.addEventListener("focusin", (e) => log(`focusin ${(e.target as Element).className}`), { capture: true });
       const items = document.querySelector(".kb-test-leaf .kb-lane-items")!;
@@ -170,8 +181,28 @@ describe("Keyboard, menus and notices on Android", function () {
         if (t0.v) log(`board height ${Math.round(board.getBoundingClientRect().height)}`);
       }).observe(board);
     });
+    if (slowMs) {
+      await browser.execute((ms) => {
+        const board = document.querySelector(".kb-test-leaf .kb-board")!;
+        const style = document.createElement("style");
+        style.id = "kb-test-slow-shrink";
+        style.textContent =
+          `.kb-test-leaf .kb-board { bottom: auto !important; height: ${board.getBoundingClientRect().height}px !important; }`;
+        document.head.appendChild(style);
+        document.addEventListener("focusin", () => window.setTimeout(() => style.remove(), ms), {
+          capture: true,
+          once: true,
+        });
+      }, slowMs);
+    }
     await tap(target.at);
     const up = await keyboardUp();
+    if (slowMs) {
+      await browser.waitUntil(async () => !(await browser.execute(() => !!document.getElementById("kb-test-slow-shrink"))), {
+        timeout: slowMs + 5000,
+        timeoutMsg: "the held board height was never released",
+      });
+    }
     // Item.svelte scrolls the card into view 500ms and 1000ms after focusing,
     // for the keyboard's resize; wait until the edit box has stopped moving.
     let last = "";
@@ -219,6 +250,16 @@ describe("Keyboard, menus and notices on Android", function () {
     console.log(`board finished shrinking ${settled}ms after the focus`);
     if (settled > 1000) await knownBug("fixed-delay scrollIntoView loses the race with a view resize slower than 1s", visible);
     else await visible();
+  }
+
+  it("scrolls a card low in a long list into view above the keyboard when it is tapped to edit", async function () {
+    await editLowCard();
+  });
+
+  // The board is held at full height until 1300ms after the focus, so the
+  // view shrinks after Item.svelte's last fixed-delay scrollIntoView (1000ms).
+  it("scrolls a card low in a long list into view when the view shrinks for the keyboard late", async function () {
+    await editLowCard(1300);
   });
 
   // A vault write stands in for an Obsidian Sync pull (this is not Sync).

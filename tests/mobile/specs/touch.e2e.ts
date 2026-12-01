@@ -14,7 +14,6 @@ import {
   externalEdit,
   inLane,
   keyboardUp,
-  knownBug,
   laneMap,
   longPressDrag,
   openBoard,
@@ -68,8 +67,12 @@ function visibleCard(lane: number): Promise<{ title: string; at: Pt }> {
     for (const card of l.querySelectorAll(".kb-item")) {
       const r = card.getBoundingClientRect();
       const y = r.top + r.height / 2;
-      // Its right-hand part, so a leftward swipe from here has room to travel.
-      const x = Math.min(r.right - 20, window.innerWidth - 40);
+      // On the title's right-hand part, so a leftward swipe from here has room
+      // to travel. Not on the ⋮ button: SortableJS filters it (a press there
+      // never starts a drag), so a gesture there is a plain scroll.
+      const t = card.querySelector(".kb-item-title")!.getBoundingClientRect();
+      const menu = card.querySelector(".kb-menu-btn")?.getBoundingClientRect();
+      const x = Math.min(t.right - 15, (menu?.left ?? r.right) - 10, window.innerWidth - 40);
       if (y > box.top + 20 && y < box.bottom - 20 && x > r.left + 10) {
         return { title: card.querySelector(".kb-item-title")!.textContent!.trim(), at: { x, y } };
       }
@@ -158,17 +161,17 @@ describe("Touch: drag and scroll on Android", function () {
     const sc = await scrolls();
     if (!moved) await screenshot("drag-from-scrollable-list");
     console.log("drag from a scrollable list:", JSON.stringify({ card, moved, events, scrolls: sc, state: await sortableState() }));
-    // Measured: the page gets contextmenu (the long press), then the WebView
-    // cancels the pointer (pointercancel) as soon as the finger moves, so
-    // SortableJS never sees the drag. The same gesture from a list that does
-    // not overflow works (see "moves a card to another lane" and the
-    // auto-scroll test, which drags from Doing on this same board).
-    await knownBug("a card in a list long enough to scroll cannot be long-press dragged", async () => {
-      assert.ok(
-        moved,
-        `"${card.title}" was not moved to Doing (events ${JSON.stringify(events)}, Backlog scrollTop ${sc.lanes[0]})`,
-      );
-    });
+    // The press is on the card's title. Pressing its ⋮ button instead (which
+    // SortableJS filters) scrolls the list, which once looked like this bug.
+    assert.equal(events.pointercancel ?? 0, 0, `the WebView cancelled the drag (events ${JSON.stringify(events)})`);
+    assert.ok(
+      moved,
+      `"${card.title}" was not moved to Doing (events ${JSON.stringify(events)}, Backlog scrollTop ${sc.lanes[0]})`,
+    );
+    // Wait for the save too. Left pending, it lands after the next test's
+    // vault reset and moves the card under that test.
+    const saved = await waitForFile(LONG, (t) => section(t, "Doing").includes(card.title), "the move was not saved");
+    assert.ok(!section(saved, "Backlog").includes(card.title), `"${card.title}" is still in Backlog in the file`);
   });
 
   it("scrolls the board sideways with a swipe that starts on a card, without opening a sidebar or moving a card", async function () {

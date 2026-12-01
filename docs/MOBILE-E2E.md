@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-28 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+29 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
@@ -45,8 +45,10 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
 
 4. A swipe that starts on a card scrolls its list, moves nothing and leaves
    SortableJS idle (logs the `pointercancel` count).
-5. Long-press drag of a card out of a list long enough to scroll
-   (expected failure, see below).
+5. Long-press drag of a card out of a list long enough to scroll, with no
+   `pointercancel`. The press is on the card's title: the ⋮ button is
+   filtered by SortableJS, so a press there scrolls the list instead (the
+   cause of an earlier false report of this as a bug).
 6. A sideways swipe on a card scrolls the board and opens no sidebar.
 7. A half-typed card and the keyboard survive an external write that follows
    a scroll swipe.
@@ -59,40 +61,43 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
 
 11. Tapping a card low in a long list scrolls its editor above the keyboard,
     caret at the end (it records when Obsidian finished shrinking the view).
-12. An external write that leaves the lists alone keeps the keyboard up and
+12. The same, with the board held at full height until 1300ms after the focus,
+    so the view shrinks late (expected failure, see below; so is 11 when the
+    emulator shrinks the view more than 1s after the focus).
+13. An external write that leaves the lists alone keeps the keyboard up and
     the half-typed card.
-13. Text a remount destroyed comes back in the draft notice: Copy puts it on
+14. Text a remount destroyed comes back in the draft notice: Copy puts it on
     the Android clipboard (read with `getClipboard`), a tap on the text does
     not dismiss it, Dismiss does.
-14. A `[[` suggestion is accepted with a tap.
-15. `[[` suggestions for the add-card box under a long list are above the
+15. A `[[` suggestion is accepted with a tap.
+16. `[[` suggestions for the add-card box under a long list are above the
     keyboard (expected failure, see below).
-16. The card menu opens with a tap on ⋮; "Edit card" opens the keyboard.
-17. "Move to list" (flat on phones), Delete, and a tap on Undo.
-18. The add-card box under a full list is clear of Obsidian's floating
+17. The card menu opens with a tap on ⋮; "Edit card" opens the keyboard.
+18. "Move to list" (flat on phones), Delete, and a tap on Undo.
+19. The add-card box under a full list is clear of Obsidian's floating
     navigation bar.
 
 **enter.e2e.ts** ("Enter key adds new line on mobile")
 
-19-20. Setting off: Gboard's action key submits a card ("send" hint) and
+20-21. Setting off: Gboard's action key submits a card ("send" hint) and
     commits an inline edit ("done" hint).
-21. Setting on: Enter adds a line break in the add-card box and in the card
+22. Setting on: Enter adds a line break in the add-card box and in the card
     editor, and adds no card.
-22. Setting on: a tap on the check button adds the card, clears the box and
+23. Setting on: a tap on the check button adds the card, clears the box and
     keeps focus and the keyboard.
-23. Setting on: the check button does not submit whitespace.
-24. Setting on: the check button commits a multi-line edit, and the file keeps
+24. Setting on: the check button does not submit whitespace.
+25. Setting on: the check button commits a multi-line edit, and the file keeps
     the line break.
-25. Setting on: the check button is above the keyboard and inside its list,
+26. Setting on: the check button is above the keyboard and inside its list,
     and a tap on the card's ⋮ next to it still opens the menu.
-26. **Quarantined**: Enter on Gboard while the typed word is still being
+27. **Quarantined**: Enter on Gboard while the typed word is still being
     composed (types on Gboard's letter keys by position).
 
 **lifecycle-late.e2e.ts, lifecycle-quick.e2e.ts** (each force-stops the app,
 so each runs in its own session)
 
-27. A card added just before Home survives the app being killed 5s later.
-28. **Quarantined**: the same, killed 1s after Home (inside the ~2s save
+28. A card added just before Home survives the app being killed 5s later.
+29. **Quarantined**: the same, killed 1s after Home (inside the ~2s save
     debounce). It lost the card in 1 of 4 runs.
 
 ### Expected failures, quarantine and mutations
@@ -107,7 +112,7 @@ so each runs in its own session)
 - **Mutations**: `MOBILE_MUTATION=<name>` injects known-bad CSS from the test
   side to prove a layout test can fail; it must make the named test fail.
   `no-absolute` (drops the board's absolute positioning) fails test 2;
-  `no-phone-padding` fails test 18; `overflow-hidden` (the pre-0.5.0 rule,
+  `no-phone-padding` fails test 19; `overflow-hidden` (the pre-0.5.0 rule,
   with the `focusin` reset blocked) no longer fails anything on Obsidian
   1.15.1 / WebView 133 (docs/MOBILE.md).
 
@@ -226,7 +231,7 @@ Measured on a 16 GB laptop (8 GB of it in use by other things):
 | first boot of a new AVD | 67 s to `boot_completed` |
 | later cold boots | 33-56 s to `boot_completed`, then ~140 s until idle |
 | boot from the `settled` snapshot | 13 s, ~33 s until idle |
-| `npm run test:mobile`, emulator already up | about 5.5 min for the 28 tests (323-336 s in three runs) |
+| `npm run test:mobile`, emulator already up | about 5 min for the 29 tests (293-295 s in three runs) |
 
 ## What it can and cannot verify
 
