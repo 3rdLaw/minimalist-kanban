@@ -37,8 +37,12 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
  */
 const SANDBOX_OBSIDIAN_VERSION = "1.12.7";
 
-/** "sandbox" or "live" when E2E_TARGET is unset. */
-const DEFAULT_TARGET: "sandbox" | "live" = "live";
+/**
+ * "sandbox" or "live" when E2E_TARGET is unset. Sandbox: it tests THIS
+ * checkout's build without touching the owner's app, and was green in
+ * consecutive full runs on 1.12.7 before becoming the default.
+ */
+const DEFAULT_TARGET: "sandbox" | "live" = "sandbox";
 
 /**
  * The sandbox installs the plugin from this checkout's built files, and
