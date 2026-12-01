@@ -18,6 +18,7 @@ declare const app: App;
 interface AppInternals {
   emulateMobile(on: boolean): void;
   updateFontSize(): void;
+  setBaseFontSize?(px: number): void;
   vault: { getConfig(key: string): unknown; setConfig(key: string, value: unknown): void };
   plugins: {
     plugins: Record<string, { settings: Record<string, unknown>; saveSettings(): Promise<void> }>;
@@ -1410,13 +1411,20 @@ test("layout: right-to-left cards are right-aligned", () => {
   }
 });
 
-/** Obsidian's "Font size" setting (Appearance), applied at once; returns the previous value. */
+/**
+ * Obsidian's "Font size" setting (Appearance), applied at once; returns the
+ * previous value. Obsidian 1.15 keeps it per device (setBaseFontSize, in
+ * localStorage); older versions in the vault config.
+ */
 function setBaseFontSize(px: number): number {
   return evalFn((size: number) => {
     const a = app as unknown as AppInternals;
-    const before = a.vault.getConfig("baseFontSize") as number;
-    a.vault.setConfig("baseFontSize", size);
-    a.updateFontSize();
+    const before = parseFloat(getComputedStyle(document.body).getPropertyValue("--font-text-size")) || 16;
+    if (a.setBaseFontSize) a.setBaseFontSize(size);
+    else {
+      a.vault.setConfig("baseFontSize", size);
+      a.updateFontSize();
+    }
     return before;
   }, px);
 }

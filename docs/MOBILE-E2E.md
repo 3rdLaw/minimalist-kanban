@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-30 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+34 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
@@ -111,6 +111,19 @@ background")
     killed 1381ms after the Home key was sent; why it was lost was not
     established) and 10 of 10 on the Android 17 image. Before that save it
     was lost in 9 of 10 runs, the kill landing before `visibilitychange`.
+
+**layout.e2e.ts** (its own session, as it turns the screen)
+
+31. Landscape: the add-card box under the 25-card list, tapped, ends up
+    above the keyboard and below the floating view header.
+32. Setting on: the add-card box with 15 lines stops at 40% of the board's
+    height and scrolls, the list keeps at least 30% of the lane, and the
+    check button stays above the keyboard.
+33. Setting on: the editor of the last card in the 25-card list, grown by
+    eight lines, ends inside the list, check button included.
+34. Obsidian's font size at 24: the board's text is 19.5px, nothing sticks
+    out of a list, the lists end inside the board, and the checkbox sits on
+    the card's first line. Saves a screenshot (`font-size-24-portrait.png`).
 
 ### Expected failures, quarantine and mutations
 
