@@ -191,6 +191,46 @@
   white-space: pre-wrap;
 }
 
+/* A card whose Markdown renders as blocks (a list, a quote, a code block)
+   keeps them as rendered. The renderer separates the blocks with newline
+   text, which pre-wrap would show as blank lines, so whitespace is normal
+   here (a line break within a paragraph is a <br>, and code keeps its own
+   pre). The outer margins go, as in Obsidian's reading view, so the text
+   starts level with the checkbox like any other card's. */
+.kb-item-title.kb-item-blocks {
+  white-space: normal;
+}
+
+/* A quote has no padding or border here to stop its paragraph's margins
+   collapsing through it, so those go too. */
+.kb-item-title.kb-item-blocks > :first-child,
+.kb-item-title.kb-item-blocks blockquote > :first-child {
+  margin-top: 0;
+}
+
+.kb-item-title.kb-item-blocks > :last-child,
+.kb-item-title.kb-item-blocks blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Obsidian positions a code block's copy button only inside
+   .markdown-rendered; anywhere else it takes a row of its own. Do the same
+   here, shown on hover on desktop and always on touch screens, as there. */
+.kb-item-title pre {
+  position: relative;
+}
+
+.kb-item-title button.copy-code-button {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  margin: 4px;
+}
+
+body:not(.is-mobile) .kb-item-title pre:not(:hover) > button.copy-code-button {
+  display: none;
+}
+
 .kb-item-edit {
   flex: 1;
   background: transparent;

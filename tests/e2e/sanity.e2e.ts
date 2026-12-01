@@ -1316,6 +1316,69 @@ test("layout: a long unbroken list name wraps, keeping the count and menu in the
   }
 });
 
+/** Measurements of each card on the layout board, once every card has rendered. */
+function layoutCards() {
+  waitUntil(
+    () => evalFn(() => [...document.querySelectorAll(".kb-item-title")].every((t) => t.childNodes.length > 0)),
+    (done) => done,
+    5000
+  );
+  return evalFn(() =>
+    [...document.querySelectorAll<HTMLElement>(".kb-item-title")].map((title) => {
+      const box = title.getBoundingClientRect();
+      // Whitespace-only text that still takes up room on screen: a blank line.
+      const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      let blankLines = 0;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.textContent?.trim() || n.parentElement?.closest("pre")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        if ([...range.getClientRects()].some((r) => r.height > 0)) blankLines++;
+      }
+      const blocks = [...title.children].filter((el) => getComputedStyle(el).display !== "inline");
+      const first = blocks[0]?.getBoundingClientRect();
+      const last = blocks[blocks.length - 1]?.getBoundingClientRect();
+      const copy = title.querySelector<HTMLElement>(".copy-code-button");
+      const cs = getComputedStyle(title);
+      return {
+        text: (title.textContent ?? "").trim().split("\n")[0].slice(0, 16),
+        height: box.height,
+        lineHeight: parseFloat(cs.lineHeight),
+        blankLines,
+        blocks: blocks.length,
+        // Space in the title above the first block and below the last.
+        spare: first && last ? box.height - (last.bottom - first.top) : 0,
+        copyInFlow: copy ? getComputedStyle(copy).position !== "absolute" && getComputedStyle(copy).display !== "none" : false,
+        direction: cs.direction,
+        align: cs.textAlign,
+      };
+    })
+  );
+}
+
+test("layout: cards with block Markdown have no blank lines or outer margins", () => {
+  setupLayoutBoard();
+  const cards = layoutCards();
+  const msg = JSON.stringify(cards);
+  const card = (text: string) => {
+    const c = cards.find((x) => x.text.startsWith(text));
+    assert.ok(c, `no card "${text}": ${msg}`);
+    return c;
+  };
+  for (const text of ["Nested list", "Code block", "quote in card", "numbered looking"]) {
+    const c = card(text);
+    assert.ok(c.blocks > 0, `"${text}" rendered no blocks: ${msg}`);
+    assert.equal(c.blankLines, 0, `"${text}" has blank lines: ${msg}`);
+    // 1px padding above and below.
+    assert.ok(c.spare <= 3, `"${text}" has space around its blocks: ${msg}`);
+    assert.equal(c.copyInFlow, false, `"${text}": the copy button takes a row: ${msg}`);
+  }
+  // A plain multi-line card still shows its three lines, and nothing more.
+  const plain = card("Plain first");
+  assert.equal(plain.blocks, 0, msg);
+  assert.ok(Math.abs(plain.height - (3 * plain.lineHeight + 2)) <= 1, `plain card height: ${msg}`);
+});
+
 // ── Mobile: lanes stay within viewport ──────────────────
 
 /**

@@ -41,7 +41,8 @@
       // breaks. Only when every top-level block is a <p>: mixed output (a
       // paragraph followed by a list, say) must keep its other blocks.
       const blocks = Array.from(el.children);
-      if (blocks.length > 0 && blocks.every((b) => b.tagName === "P")) {
+      const inline = blocks.length > 0 && blocks.every((b) => b.tagName === "P");
+      if (inline) {
         const fragment = createFragment();
         blocks.forEach((p, i) => {
           if (i > 0) fragment.createEl("br");
@@ -49,6 +50,9 @@
         });
         el.replaceChildren(fragment);
       }
+      // Anything else is laid out as blocks (styles.css, .kb-item-blocks):
+      // the newlines the renderer leaves between them are not text.
+      el.classList.toggle("kb-item-blocks", blocks.length > 0 && !inline);
       // Strip leading newlines from text nodes after <br> to avoid double breaks with pre-wrap
       el.querySelectorAll("br").forEach((br) => {
         const next = br.nextSibling;

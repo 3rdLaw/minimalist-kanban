@@ -51,6 +51,7 @@ describe("Item", () => {
     await tick();
     const el = container.querySelector(".kb-item-title")!;
     expect(el.textContent).toBe("Line 1\nLine 2");
+    expect(el.classList.contains("kb-item-blocks")).toBe(false);
   });
 
   test("shows checkbox when setting enabled", () => {
@@ -181,6 +182,8 @@ describe("Item", () => {
       const el = container.querySelector(".kb-item-title")!;
       expect(el.querySelector("ul li")?.textContent).toBe("point");
       expect(el.textContent).toContain("intro");
+      // Laid out as blocks, not as pre-wrapped text (styles.css).
+      expect(el.classList.contains("kb-item-blocks")).toBe(true);
     } finally {
       spy.mockRestore();
     }
