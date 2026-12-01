@@ -1,96 +1,37 @@
-import { browser, $, $$ } from "@wdio/globals";
+import { browser, $$ } from "@wdio/globals";
 import { before, beforeEach, afterEach, describe, it } from "mocha";
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { obsidianPage } from "wdio-obsidian-service";
+import {
+  BOARD,
+  LEAF,
+  LONG,
+  applyMutation,
+  boardTagged,
+  cardCenter,
+  dismissDraftNotices,
+  dismissKeyboard,
+  eventCounts,
+  externalEdit,
+  inLane,
+  keyboardDown,
+  keyboardUp,
+  laneMap,
+  longPressDrag,
+  openBoard,
+  recordEvents,
+  screenshot,
+  section,
+  sortableLeftovers,
+  tagBoard,
+  tap,
+  waitForCard,
+  waitForFile,
+} from "./helpers";
 
 // Runs in the real Obsidian Android app (see docs/MOBILE-E2E.md). The
 // WebView context is the default; NATIVE_APP is only entered for things the
 // page cannot do itself (screenshots that include the keyboard, real touch).
-
-const ARTIFACTS = path.resolve(import.meta.dirname, "../artifacts");
-const BOARD = "Board.md";
-// openFile() can leave earlier boards in background tabs; only the active
-// leaf is on screen, so every selector is scoped to it.
-const LEAF = ".workspace-leaf.mod-active";
-
-interface Rect {
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
-}
-
-interface Geometry {
-  keyboardHeight: number;
-  innerHeight: number;
-  visualViewportHeight: number;
-  viewContent: Rect;
-  board: Rect;
-  lanes: Rect[];
-  active: { className: string; rect: Rect } | null;
-}
-
-function geometry(): Promise<Geometry> {
-  return browser.execute(() => {
-    const rect = (el: Element): Rect => {
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-    };
-    const board = document.querySelector(".workspace-leaf.mod-active .kb-board")!;
-    const active = document.activeElement;
-    return {
-      keyboardHeight: parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue("--keyboard-height") || "0",
-      ),
-      innerHeight: window.innerHeight,
-      visualViewportHeight: window.visualViewport?.height ?? NaN,
-      viewContent: rect(board.closest(".view-content")!),
-      board: rect(board),
-      lanes: Array.from(board.querySelectorAll(".kb-lane"), rect),
-      active:
-        active && active !== document.body
-          ? { className: active.className, rect: rect(active) }
-          : null,
-    };
-  });
-}
-
-/** Wait until --keyboard-height satisfies `ok` and holds still for 3 reads. */
-async function waitForKeyboard(ok: (h: number) => boolean): Promise<Geometry> {
-  let last = NaN;
-  let stable = 0;
-  let g!: Geometry;
-  await browser.waitUntil(
-    async () => {
-      g = await geometry();
-      stable = g.keyboardHeight === last ? stable + 1 : 0;
-      last = g.keyboardHeight;
-      return ok(g.keyboardHeight) && stable >= 2;
-    },
-    { timeout: 15_000, interval: 250, timeoutMsg: "keyboard height never settled" },
-  );
-  return g;
-}
-
-/** Full-device screenshot (the WebView-only screenshot omits the keyboard). */
-async function screenshot(name: string): Promise<void> {
-  fs.mkdirSync(ARTIFACTS, { recursive: true });
-  const ctx = await browser.getContext();
-  await browser.switchContext("NATIVE_APP");
-  try {
-    await browser.saveScreenshot(path.join(ARTIFACTS, `${name}.png`));
-  } finally {
-    await browser.switchContext(ctx as string);
-  }
-}
-
-async function dismissKeyboard(): Promise<void> {
-  await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
-  if (await browser.isKeyboardShown()) await browser.hideKeyboard();
-  await waitForKeyboard((h) => h === 0);
-}
 
 describe("Minimalist Kanban on Android", function () {
   before(async function () {
@@ -100,8 +41,7 @@ describe("Minimalist Kanban on Android", function () {
 
   beforeEach(async function () {
     await obsidianPage.resetVault();
-    await obsidianPage.openFile(BOARD);
-    await $(`${LEAF} .kb-lane`).waitForExist({ timeout: 20_000 });
+    await openBoard(BOARD, 3);
   });
 
   afterEach(async function () {
@@ -109,6 +49,7 @@ describe("Minimalist Kanban on Android", function () {
       const name = this.currentTest.title.replace(/[^a-z0-9]+/gi, "-").slice(0, 60);
       await screenshot(`failed-${name}`).catch((e) => console.log("no failure screenshot:", e));
     }
+    await dismissDraftNotices().catch(() => {});
     await dismissKeyboard().catch(() => {});
   });
 
@@ -120,15 +61,26 @@ describe("Minimalist Kanban on Android", function () {
     }
   });
 
-  it("keeps the focused add-card box and the lanes inside the board with the keyboard up", async function () {
-    const down = await waitForKeyboard((h) => h === 0);
-    // A real tap: chromedriver dispatches it as input, so the WebView treats
-    // it as a user gesture and Android opens the soft keyboard.
-    await $(`${LEAF} .kb-add-item-input`).click();
-    const up = await waitForKeyboard((h) => h > 100);
+  // The add-card box under a 25-card list sits where the keyboard will
+  // appear, so focusing it is exactly what made the browser scroll the board
+  // away before 0.5.0 (docs/MOBILE.md). MOBILE_MUTATION=overflow-hidden puts
+  // the old rule back and must make this test fail.
+  it("keeps a long list's add-card box and the lanes inside the board with the keyboard up", async function () {
+    await openBoard(LONG, 3);
+    await applyMutation();
+    const down = await keyboardDown();
+    const box = await inLane(0, ".kb-add-item-input");
+    // Precondition: the box starts below where the keyboard's top will be,
+    // so the browser has to do something to reveal it.
+    assert.ok(box.y > down.innerHeight * 0.65, `add-card box at y=${box.y} is not low enough to need revealing`);
+
+    // A real tap: the WebView treats it as a user gesture and Android opens
+    // the soft keyboard.
+    await tap(box);
+    const up = await keyboardUp();
     console.log("keyboard down:", JSON.stringify(down));
     console.log("keyboard up:", JSON.stringify(up));
-    await screenshot("keyboard-up");
+    await screenshot("keyboard-up-long-list");
 
     assert.ok(await browser.isKeyboardShown(), "Android reports no soft keyboard");
 
@@ -144,122 +96,64 @@ describe("Minimalist Kanban on Android", function () {
     );
 
     // The plugin's own layout: the board fills the shrunk view, sits above
-    // the keyboard, and was not scrolled out of view to reveal the input.
+    // the keyboard, and nothing was scrolled to reveal the input.
     const visibleBottom = up.innerHeight - up.keyboardHeight;
-    assert.ok(up.board.top >= up.viewContent.top - 1, "board scrolled above the view");
-    assert.ok(up.board.bottom <= visibleBottom + 1, "board extends under the keyboard");
+    assert.deepEqual(up.scrolledAncestors, [], "an ancestor of the board was scrolled");
+    assert.equal(up.boardScroll.top, 0, "board scrolled vertically");
+    assert.ok(
+      Math.abs(up.board.top - down.board.top) < 1,
+      `board moved from top=${down.board.top} to ${up.board.top}`,
+    );
+    assert.ok(up.board.bottom <= visibleBottom + 1, `board bottom ${up.board.bottom} under the keyboard (${visibleBottom})`);
     assert.ok(Math.abs(up.board.bottom - up.viewContent.bottom) < 2, "board does not fill the view");
 
     assert.ok(up.active, "nothing focused");
     assert.match(up.active.className, /kb-add-item-input/);
     assert.ok(up.active.rect.top >= up.board.top - 1, "focused input above the board");
-    assert.ok(up.active.rect.bottom <= up.board.bottom + 1, "focused input below the board");
+    assert.ok(
+      up.active.rect.bottom <= visibleBottom + 1,
+      `focused input bottom ${up.active.rect.bottom} under the keyboard top ${visibleBottom}`,
+    );
     for (const [i, lane] of up.lanes.entries()) {
       assert.ok(lane.bottom <= up.board.bottom + 1, `lane ${i} extends past the board bottom`);
     }
   });
 
   it("moves a card to another lane with a real long-press drag", async function () {
-    const points = await browser.execute(() => {
-      const board = document.querySelector(".workspace-leaf.mod-active .kb-board")!;
-      const card = Array.from(board.querySelectorAll(".kb-item")).find((el) =>
-        el.textContent?.includes("Buy milk"),
-      )!;
-      const target = board.querySelectorAll(".kb-lane")[1].querySelector(".kb-lane-items")!;
-      const c = card.getBoundingClientRect();
-      const t = target.getBoundingClientRect();
-      return {
-        dpr: window.devicePixelRatio,
-        from: { x: c.left + c.width / 2, y: c.top + c.height / 2 },
-        // The second lane is only partly on a phone screen; aim at its
-        // visible part so the gesture never leaves the display.
-        to: { x: Math.min(t.left + t.width / 2, window.innerWidth - 24), y: t.bottom - 10 },
-      };
+    const from = await cardCenter("Buy milk");
+    const to = await browser.execute(() => {
+      const t = document
+        .querySelectorAll(".kb-test-leaf .kb-lane")[1]
+        .querySelector(".kb-lane-items")!
+        .getBoundingClientRect();
+      // The second lane is only partly on a phone screen; aim at its
+      // visible part so the gesture never leaves the display.
+      return { x: Math.min(t.left + t.width / 2, window.innerWidth - 24), y: t.bottom - 10 };
     });
 
-    // Record what the page actually receives, for diagnosing a failed drag.
-    await browser.execute(() => {
-      const w = window as unknown as { __kbEvents: Record<string, number> };
-      w.__kbEvents = {};
-      for (const t of [
-        "pointerdown", "pointermove", "pointerup", "pointercancel",
-        "touchstart", "touchmove", "touchend", "touchcancel",
-        "mousedown", "dragstart", "dragend", "drop", "contextmenu",
-      ]) {
-        window.addEventListener(t, () => { w.__kbEvents[t] = (w.__kbEvents[t] ?? 0) + 1; }, true);
-      }
-      const obs = new MutationObserver((ms) => {
-        for (const m of ms) {
-          const el = m.target as Element;
-          for (const c of ["sortable-chosen", "sortable-ghost", "sortable-drag"]) {
-            if (el.classList?.contains(c)) w.__kbEvents["class:" + c] = 1;
-          }
-        }
-      });
-      obs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
-    });
+    await recordEvents();
+    await longPressDrag(from, to);
+    console.log("events seen by the page:", JSON.stringify(await eventCounts()));
 
-    // Map CSS pixels to device pixels through the native WebView's position.
-    await browser.switchContext("NATIVE_APP");
-    try {
-      const wv = await $("//android.webkit.WebView");
-      const origin = await wv.getLocation();
-      const dev = (p: { x: number; y: number }) => ({
-        x: Math.round(origin.x + p.x * points.dpr),
-        y: Math.round(origin.y + p.y * points.dpr),
-      });
-      const from = dev(points.from);
-      const to = dev(points.to);
-      console.log("drag", JSON.stringify({ points, origin, from, to }));
-      const steps = 10;
-      const moves = Array.from({ length: steps }, (_, i) => ({
-        type: "pointerMove" as const,
-        duration: 50,
-        x: Math.round(from.x + ((to.x - from.x) * (i + 1)) / steps),
-        y: Math.round(from.y + ((to.y - from.y) * (i + 1)) / steps),
-      }));
-      await browser.performActions([
-        {
-          type: "pointer",
-          id: "finger1",
-          parameters: { pointerType: "touch" },
-          actions: [
-            { type: "pointerMove", duration: 0, x: from.x, y: from.y },
-            { type: "pointerDown", button: 0 },
-            { type: "pause", duration: 600 }, // > Sortable's 150ms touch delay
-            ...moves,
-            { type: "pause", duration: 300 },
-            { type: "pointerUp", button: 0 },
-          ],
-        },
-      ]);
-      await browser.releaseActions();
-    } finally {
-      await browser.switchContext("WEBVIEW_md.obsidian");
-    }
+    const saved = await waitForFile(
+      BOARD,
+      (t) => section(t, "In Progress").includes("Buy milk"),
+      "card did not move to In Progress",
+    );
+    assert.deepEqual(section(saved, "To Do"), ["Walk the dog"], "card still in (or duplicated into) To Do");
+    assert.deepEqual(section(saved, "In Progress"), ["Write tests", "Buy milk"]);
+    const lanes = await laneMap();
+    assert.deepEqual(lanes["To Do"], ["Walk the dog"]);
+    assert.deepEqual(lanes["In Progress"], ["Write tests", "Buy milk"]);
+    assert.equal(await sortableLeftovers(), 0, "SortableJS drag classes left behind");
 
-    console.log(
-      "events seen by the page:",
-      JSON.stringify(await browser.execute(() => (window as unknown as { __kbEvents: unknown }).__kbEvents)),
-    );
-    await browser.waitUntil(
-      async () => {
-        const text = await obsidianPage.read(BOARD);
-        const inProgress = text.split("## In Progress")[1]?.split("## Done")[0] ?? "";
-        return inProgress.includes("Buy milk");
-      },
-      { timeout: 10_000, timeoutMsg: "card did not move to In Progress in the file" },
-    );
-    const lane1 = await browser.execute(() =>
-      document.querySelectorAll(".workspace-leaf.mod-active .kb-lane")[1].textContent ?? "",
-    );
-    assert.ok(lane1.includes("Buy milk"), "card not rendered in In Progress");
-    // SortableJS cleans its marker classes up when the drag ends; a leftover
-    // would mean it still thinks a drag is in progress (see MOBILE.md, "Sync
-    // landing while you type").
-    const leftovers = await browser.execute(
-      () => document.querySelectorAll(".sortable-chosen, .sortable-ghost, .sortable-drag").length,
-    );
-    assert.equal(leftovers, 0, "SortableJS drag state left behind");
+    // SortableJS's own drag mark (Sortable.dragged) is not a class, and while
+    // it is set an external change remounts the board instead of updating it
+    // in place (KanbanView.setViewData). So check it by its effect: an
+    // external write after the drag must keep the board element.
+    await tagBoard();
+    await externalEdit(BOARD, "## Done", "## Done\n- remote card");
+    await waitForCard("remote card");
+    assert.ok(await boardTagged(), "the external write remounted the board: drag state was left behind");
   });
 });
