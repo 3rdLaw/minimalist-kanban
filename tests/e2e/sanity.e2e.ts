@@ -1,5 +1,8 @@
 import { execSync } from "child_process";
 import assert from "node:assert/strict";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import type { App, TFile, WorkspaceLeaf } from "obsidian";
 import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload, nap } from "./bridge";
 
@@ -617,6 +620,158 @@ function setPluginSetting(key: string, value: boolean): () => void {
   return () => { try { apply(previous); } catch { /* best effort */ } };
 }
 
+// ── Failure capture ─────────────────────────────────────
+
+/**
+ * Where a failing test's renderer state goes: one directory per run, one file
+ * per failed test. Under ~/.cache beside the bridge's files, never in the
+ * vault (which is tracked in git, and where a write fires file events).
+ */
+const FAILURE_DIR = path.join(
+  os.homedir(), ".cache", "obsidian-e2e", VAULT, "failures",
+  new Date().toISOString().replace(/[:.]/g, "-")
+);
+
+/** Cap on the `.kb-board` outerHTML kept in a failure capture. */
+const BOARD_HTML_CAP = 20_000;
+
+/**
+ * What the renderer looked like at the moment a test failed, run in the page
+ * by captureFailure(). Everything a failure message usually leaves out: which
+ * view the host leaf ended up in, what was left open, and where focus went.
+ */
+function pageSnapshot(htmlCap: number) {
+  const text = (el: Element, max = 300) => (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const describe = (el: Element | null) =>
+    el
+      ? el.tagName.toLowerCase() + (el.id ? `#${el.id}` : "") +
+        [...el.classList].map((c) => `.${c}`).join("")
+      : null;
+  const open = (sel: string) => {
+    const els = [...document.querySelectorAll(sel)];
+    return { count: els.length, text: els.slice(0, 10).map((e) => text(e)) };
+  };
+  const leafInfo = (leaf: WorkspaceLeaf | null) =>
+    leaf
+      ? {
+          type: leaf.view?.getViewType?.() ?? null,
+          file: (leaf.view as { file?: TFile | null }).file?.path ?? null,
+          visible: leaf.view?.containerEl.offsetParent != null,
+        }
+      : null;
+  const leaves: ReturnType<typeof leafInfo>[] = [];
+  app.workspace.iterateAllLeaves((l) => { leaves.push(leafInfo(l)); });
+  const boards = [...document.querySelectorAll<HTMLElement>(".kb-board")];
+  const board = boards.find((b) => b.offsetParent !== null) ?? boards[0];
+  const html = board ? board.outerHTML : null;
+  const active = document.activeElement;
+  return {
+    activeLeaf: leafInfo(app.workspace.activeLeaf),
+    leaves,
+    bodyClasses: [...document.body.classList],
+    open: {
+      modal: open(".modal"),
+      menu: open(".menu"),
+      notice: open(".notice"),
+      draftNotice: open(".kb-draft-notice"),
+      undoNotice: open(".kb-undo-notice"),
+    },
+    editors: [
+      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        ".kb-item-edit, .kb-lane-title-input, .kb-add-item-input"
+      ),
+    ].map((el) => ({ el: describe(el), value: el.value, focused: el === active })),
+    activeElement: active
+      ? { el: describe(active), text: text(active, 120), value: (active as HTMLInputElement).value ?? null }
+      : null,
+    documentHasFocus: document.hasFocus(),
+    boards: boards.length,
+    boardHtml: html && html.length > htmlCap
+      ? `${html.slice(0, htmlCap)}\n<!-- truncated: ${html.length - htmlCap} more chars -->`
+      : html,
+  };
+}
+
+/** State window.__e2eShot moves through while a screenshot is written. */
+type ShotWindow = Window & { __e2eShot?: string };
+
+/**
+ * Screenshot the renderer into `file`, from inside the page: Electron's
+ * webContents.capturePage() reads the compositor, so it neither raises nor
+ * focuses the window and spawns nothing. It is async, so this starts it in one
+ * call and polls for the result. Returns a short status for the capture file.
+ */
+function captureScreenshot(file: string): string {
+  evalFn((out: string) => {
+    const w = window as unknown as ShotWindow;
+    w.__e2eShot = "pending";
+    // Obsidian exposes Electron's remote module to the renderer.
+    const remote = (require("electron") as unknown as {
+      remote: { getCurrentWebContents(): { capturePage(): Promise<{ toPNG(): Uint8Array; isEmpty(): boolean }> } };
+    }).remote;
+    remote.getCurrentWebContents().capturePage().then(
+      (img) => {
+        if (img.isEmpty()) { w.__e2eShot = "empty (window minimised or hidden?)"; return; }
+        (require("fs") as typeof import("fs")).writeFileSync(out, img.toPNG());
+        w.__e2eShot = "ok";
+      },
+      (err: Error) => { w.__e2eShot = `error: ${err.message}`; }
+    );
+  }, file);
+  try {
+    return waitUntil(
+      () => evalFn(() => (window as unknown as ShotWindow).__e2eShot ?? "missing"),
+      (s) => s !== "pending",
+      5000
+    );
+  } catch {
+    return "timed out";
+  }
+}
+
+/** A filename-safe form of a test name. */
+function slugify(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "test";
+}
+
+/**
+ * Write what the renderer looked like when `name` failed, and return the path,
+ * or null if even that failed. Runs BEFORE resetUiState(), which would
+ * otherwise tidy away the open editor or menu that explains the failure.
+ *
+ * Never throws: a capture that fails must not mask the test's own error, so
+ * each part records its own error in the file instead.
+ */
+function captureFailure(name: string, err: unknown): string | null {
+  try {
+    fs.mkdirSync(FAILURE_DIR, { recursive: true });
+    let base = path.join(FAILURE_DIR, slugify(name));
+    for (let n = 2; fs.existsSync(`${base}.json`); n++) base = path.join(FAILURE_DIR, `${slugify(name)}-${n}`);
+    let state: unknown;
+    try {
+      state = evalFn(pageSnapshot, BOARD_HTML_CAP);
+    } catch (e) {
+      state = { captureError: String((e as Error)?.message ?? e) };
+    }
+    let screenshot: string;
+    try {
+      screenshot = captureScreenshot(`${base}.png`);
+    } catch (e) {
+      screenshot = `error: ${String((e as Error)?.message ?? e)}`;
+    }
+    fs.writeFileSync(`${base}.json`, JSON.stringify({
+      test: name,
+      error: String((err as Error)?.message ?? err),
+      capturedAt: new Date().toISOString(),
+      screenshot: screenshot === "ok" ? `${base}.png` : screenshot,
+      state,
+    }, null, 2));
+    return `${base}.json`;
+  } catch {
+    return null;
+  }
+}
+
 // ── Test runner ─────────────────────────────────────────
 
 let passed = 0;
@@ -645,6 +800,10 @@ function test(name: string, fn: () => void) {
     // one and the diagnostic (status/code/signal/message/stdout/stderr) after
     // it, and that is usually the only thing that says WHY a run failed.
     for (const line of String(err.message).split("\n")) console.log(`        ${line}`);
+    // Before the finally's resetUiState(), which tidies away the open editor
+    // or menu that may be the whole explanation.
+    const captured = captureFailure(name, err);
+    console.log(`        renderer state: ${captured ?? "(capture failed)"}`);
     failed++;
   } finally {
     // Runs on pass too: a test that returns early can leave an editor open
