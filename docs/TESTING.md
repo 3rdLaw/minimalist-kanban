@@ -4,7 +4,7 @@
 npm test              # vitest unit suite
 npm run lint          # eslint + svelte-check (src) + tsc (tests)
 npm run check:tests   # typecheck everything under tests/ on its own
-npm run test:e2e      # drives a live Obsidian (~3 min)
+npm run test:e2e      # drives a live Obsidian (~2 min)
 ```
 
 The e2e suite in `tests/e2e/sanity.e2e.ts` drives a real Obsidian instance
@@ -134,8 +134,9 @@ The launch itself is the problem.
 Almost no command needs a process — each has a direct equivalent against the
 already-loaded `app`. `bridge.ts` installs a poller inside the renderer — one
 launch, at bootstrap — that reads a request file and writes a reply: **24ms per
-call instead of 770ms, 324 launches down to 10, and the run from 2m50s to
-90s**. (fleet-tables went from 974 launches and 8m59s to 8 and 84s.)
+call instead of 770ms, and 324 launches down to 10**. The run went from 2m50s
+to about 2m20s (141s measured); polling every 40ms instead of every 500ms
+then brought it to about 2 minutes (120s). (fleet-tables went from 974 launches and 8m59s to 8 and 84s.)
 
 - **Every failure path falls back to the CLI**, so the bridge can only make the
   suite faster, never less able to run. `E2E_NO_BRIDGE=1` forces the old path;
@@ -241,7 +242,7 @@ E2E="link suggest" npm run test:e2e
 ```
 
 Case-insensitive substring of the test name. Everything else is skipped and the
-summary reports the skip count. The full run is ~3 minutes; one test is seconds.
+summary reports the skip count. The full run is ~2 minutes; one test is seconds.
 
 **Every test passes on its own.** All 28 were verified individually, not
 inferred — if one only passes as part of a full run, that is a bug in the test.
@@ -284,5 +285,6 @@ tests. Likewise, steps that are only meaningful in sequence are one test:
 toggling to markdown and back is a round trip, and the archive lifecycle
 (archive, undo, re-archive, restore) is one flow.
 
-That took the suite from 29 tests to 23 — and made it *faster* (~2m50s), since
-the merges removed board rebuilds that bought nothing.
+That took the suite from 29 tests to 23 — and made it *faster* (to ~2m50s at
+the time, before the bridge), since the merges removed board rebuilds that
+bought nothing.

@@ -47,7 +47,7 @@ const KANBAN_CONTENT = [
 
 // ── CLI helpers ─────────────────────────────────────────
 
-function cli(cmd: string, retries = 2): string {
+function cli(cmd: string, retries = 3): string {
   // eval and dev:dom go through the in-renderer bridge, which needs no process
   // and so never raises the window. It returns null when it cannot serve a
   // command — or cannot be reached — and this falls through to the CLI
@@ -58,7 +58,7 @@ function cli(cmd: string, retries = 2): string {
 }
 
 /** The CLI path only: one `obsidian` launch per attempt, never the bridge. */
-function cliProcess(cmd: string, retries = 2): string {
+function cliProcess(cmd: string, retries = 3): string {
   const full = `obsidian vault="${VAULT}" ${cmd}`;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -780,7 +780,7 @@ let skipped = 0;
 
 /**
  * `E2E="substring" npm run test:e2e` runs only tests whose name contains the
- * substring, case-insensitively. The full run takes ~3 minutes; one test takes
+ * substring, case-insensitively. The full run takes ~2 minutes; one test takes
  * seconds, which matters when iterating on a single failure.
  */
 const E2E_FILTER = process.env.E2E?.toLowerCase() ?? "";
