@@ -58,8 +58,10 @@ filtered. TESTING.md, "The sandbox", has the details and overrides
   or older than `src/`. Running from a worktree tests that worktree.
 - Run one test with `E2E="<name substring>" npm run test:e2e`.
 - Obsidian 1.12.7 and later run headless. Older versions (no CLI, Electron 28)
-  need `Xvfb`; beta versions (including `minAppVersion` 1.1.13) cannot be
-  downloaded without an Insiders account.
+  need `Xvfb`; beta versions cannot be downloaded without an Insiders
+  account. To test an old app version, pair it with an installer no newer
+  than it (`E2E_OBSIDIAN_INSTALLER`): a newer installer silently runs its own
+  bundled app instead.
 - A failing test writes the renderer's state (JSON) and a screenshot (PNG) to
   `~/.cache/obsidian-e2e/<vault>/failures/<run>/` and prints the path under
   the FAIL line. Read those before re-running. A test during which the host

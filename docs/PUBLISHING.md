@@ -25,7 +25,22 @@ Both should be clean — zero errors *and* zero warnings. Two rules are switched
 
 ### Deferred: declarative settings API
 
-`PluginSettingTab.getSettingDefinitions()` (Obsidian 1.13.0+) would put this plugin's four toggles into Obsidian's settings search. It is deliberately not adopted yet, because `manifest.json` declares `minAppVersion: 1.1.13` and taking the API means raising that to `1.13.0`.
+`PluginSettingTab.getSettingDefinitions()` (Obsidian 1.13.0+) would put this plugin's four toggles into Obsidian's settings search. It is deliberately not adopted yet, because `manifest.json` declares `minAppVersion: 1.3.3` and taking the API means raising that to `1.13.0`.
+
+### Why `minAppVersion` is 1.3.3
+
+It was 1.1.13 (a beta that was never publicly downloadable) up to 0.11.4, and that was wrong: `Item.svelte` renders card titles with `MarkdownRenderer.render`, which Obsidian 1.2.8 and earlier do not have, so on those versions no board renders at all. The lint rule `obsidianmd/no-unsupported-api` did not catch it because `npm run lint` runs eslint on `src/**/*.ts` only, never on `.svelte` files; for the `.ts` files alone the floor would be 1.1.7 (`HTMLElement.setCssProps`). Measured in the e2e sandbox (`E2E_OBSIDIAN_VERSION`/`E2E_OBSIDIAN_INSTALLER`), app version x installer:
+
+| app | installer (Chromium) | result |
+|---|---|---|
+| 1.1.15 | 1.1.15 (106) | 2/28: every board test fails, `MarkdownRenderer.render is not a function` |
+| 1.2.8 | 1.2.8 (112) | fails the same way |
+| 1.3.3 | 1.1.9 (106), the oldest installer 1.3.x accepts | 28/28 |
+| 1.3.3 | 1.3.3 (112) | 28/28 |
+| 1.12.7 | 1.12.7 (142) | 28/28 (the suite's default) |
+| 1.15.1 | 1.15.1 (150) | 28/28 |
+
+Same engine (Chromium 112) failing on 1.2.8 and passing on 1.3.3 is what makes this an app-API floor, not an engine one. 1.3.0-1.3.2 were betas and cannot be downloaded to test, so 1.3.3, the first public 1.3, is the lowest version with evidence. The engine is not something `minAppVersion` can gate (the installer on desktop, the system WebView on Android); the one engine-dependent style, `field-sizing: content` on the card editor (Chromium 123+), has a JavaScript fallback (`autoResize` in `Item.svelte`).
 
 When that trade is worth making, note that it is not a pure swap: the default `setControlValue()` only persists `plugin.settings`, while this plugin's `saveSettings()` additionally walks open leaves and calls `KanbanView.onSettingsChanged()` so that live boards re-render. Override `setControlValue()` to route through `saveSettings()`, or changing a toggle will stop updating open boards until they are reopened.
 

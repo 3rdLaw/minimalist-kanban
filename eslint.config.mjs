@@ -54,7 +54,7 @@ export default defineConfig([
       // Adopting `getSettingDefinitions()` is a real improvement -- it makes
       // the four toggles appear in Obsidian's settings search -- but the API
       // is `@since 1.13.0` and manifest.json declares
-      // `minAppVersion: 1.1.13`. Taking it means requiring 1.13.0, which is
+      // `minAppVersion: 1.3.3`. Taking it means requiring 1.13.0, which is
       // newer than the Obsidian this is developed against (1.12.7), so it
       // cannot even be exercised here yet.
       //
