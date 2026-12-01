@@ -93,7 +93,7 @@ export function bridgeExpectReload(): void {
 }
 
 /** Sleep without spawning anything — `execSync("sleep")` would be a process per poll. */
-function nap(ms: number): void {
+export function nap(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
@@ -312,10 +312,25 @@ function parse(cmd: string): Request | null {
  * Run `cmd` over the bridge, or return null to mean "not bridgeable, or the
  * bridge is not answering — use the CLI".
  */
-export function bridgeTry(cmd: string, resent = false): string | null {
+export function bridgeTry(cmd: string): string | null {
   if (givenUp) return null;
   const req = parse(cmd);
   if (!req) return null;
+  return bridgeSend(req);
+}
+
+/**
+ * Run `code` in the renderer without it ever having been a CLI argument: no
+ * shell quoting to survive, so no `\"` escaping on the way in and none to undo.
+ * Returns null when the bridge cannot serve it; the caller then falls back to
+ * `eval code="..."` through the CLI, escaping as that path requires.
+ */
+export function bridgeEval(code: string): string | null {
+  return bridgeSend({ kind: "eval", code });
+}
+
+function bridgeSend(req: Request, resent = false): string | null {
+  if (givenUp) return null;
   // E2E_BRIDGE_SKIP="open,plugin" sends those kinds down the CLI path instead,
   // which is how you find out whether a bridged command changed behaviour.
   if (SKIP.includes(req.kind)) return null;
@@ -371,7 +386,7 @@ export function bridgeTry(cmd: string, resent = false): string | null {
   }
   const afterReinstall = readReply();
   if (afterReinstall !== null) return afterReinstall;
-  return resent ? null : bridgeTry(cmd, true);
+  return resent ? null : bridgeSend(req, true);
 }
 
 /** Stop the poller. Best effort — a leftover interval is harmless. */

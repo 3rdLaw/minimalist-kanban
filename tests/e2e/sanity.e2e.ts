@@ -1,6 +1,25 @@
 import { execSync } from "child_process";
 import assert from "node:assert/strict";
-import { initBridge, bridgeTry, stopBridge, bridgeExpectReload } from "./bridge";
+import type { App, TFile, WorkspaceLeaf } from "obsidian";
+import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload } from "./bridge";
+
+/**
+ * The renderer's global `app`. It exists ONLY inside functions run in the page
+ * by evalFn(); declared here so that page code typechecks against the real
+ * Obsidian typings. Referencing it anywhere else is a ReferenceError at runtime.
+ */
+declare const app: App;
+
+/** Obsidian internals the tests reach for, which the public typings leave out. */
+interface AppInternals {
+  emulateMobile(on: boolean): void;
+  plugins: {
+    plugins: Record<string, { settings: Record<string, unknown>; saveSettings(): Promise<void> }>;
+  };
+}
+
+/** A DOM element the tests tag with an expando to detect a remount. */
+type Probed = HTMLTextAreaElement & { __kbProbe?: boolean };
 
 const VAULT = process.env.OBSIDIAN_E2E_VAULT || "minimalist-kanban-vault";
 initBridge(VAULT);
@@ -32,7 +51,11 @@ function cli(cmd: string, retries = 2): string {
   // unchanged. See bridge.ts.
   const bridged = bridgeTry(cmd);
   if (bridged !== null) return bridged;
+  return cliProcess(cmd, retries);
+}
 
+/** The CLI path only: one `obsidian` launch per attempt, never the bridge. */
+function cliProcess(cmd: string, retries = 2): string {
   const full = `obsidian vault="${VAULT}" ${cmd}`;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -77,8 +100,79 @@ function evaluate(code: string): string {
   return cli(`eval code="${escaped}"`);
 }
 
+/**
+ * Run `fn(...args)` in the renderer and return its result, typed.
+ *
+ * Preferred over evaluate() for new code: the page code is a real function, so
+ * it is typechecked (`app` and `document` resolve to the real Obsidian and DOM
+ * types) and needs no string concatenation or `\"` escaping. Rules:
+ *
+ *   - `fn` is shipped as SOURCE (`fn.toString()`), so it must not close over
+ *     anything from this file. Pass what it needs as `args`; they and the
+ *     return value must survive JSON (no elements, functions or undefined in
+ *     arrays). Type-only casts are fine, since they vanish at compile time.
+ *   - Synchronous only. The eval transport drops a promise that takes real
+ *     time (bridge.ts reproduces the CLI there), so a returned promise throws
+ *     here rather than silently reading as undefined. To wait for something
+ *     async, start it from one call and poll for its effect with waitUntil().
+ *   - Nested functions are fine: tsx/esbuild rewrites them to
+ *     `__name(fn, "name")` calls, and the page has no `__name`, so the
+ *     wrapper defines a pass-through one.
+ *
+ * Throws if the page function throws, with the renderer's message.
+ */
+function evalFn<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): R {
+  const src =
+    "(() => { const __name = (f) => f;" +
+    ` const r = (${fn.toString()})(...${JSON.stringify(args)});` +
+    " if (r && typeof r.then === 'function')" +
+    "   throw new Error('evalFn: the page function returned a promise; only synchronous functions are supported');" +
+    " return JSON.stringify({ v: r }); })()";
+  let out = bridgeEval(src);
+  if (out === null) {
+    // CLI fallback. Unlike evaluate(), escape everything `sh` treats specially
+    // inside double quotes: function source can hold backticks and `${`, and
+    // JSON args can hold `\"`. This bypasses bridgeTry(), whose unescaping
+    // undoes only `\"`, so the two escapings never meet.
+    out = cliProcess(`eval code="${src.replace(/[\\"$`]/g, "\\$&")}"`);
+  }
+  const m = /^=> (.*)$/m.exec(out);
+  if (!m) {
+    throw new Error(`evalFn(${fn.name || "anonymous"}) failed in the renderer: ${out}`);
+  }
+  return (JSON.parse(m[1]) as { v: R }).v;
+}
+
 function sleep(ms: number) {
   execSync(`sleep ${ms / 1000}`);
+}
+
+/**
+ * Poll `probe()` until `predicate` accepts its result, and return that result.
+ * A probe that throws counts as "not yet". The final probe after the deadline
+ * is allowed to throw, so a timeout reports the real error if there is one.
+ */
+function waitUntil<T>(
+  probe: () => T,
+  predicate: (value: T) => boolean,
+  timeoutMs = 5000
+): T {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const result = probe();
+      if (predicate(result)) return result;
+    } catch {
+      // keep trying
+    }
+    sleep(500);
+  }
+  const result = probe();
+  if (predicate(result)) return result;
+  throw new Error(
+    `waitFor timed out after ${timeoutMs}ms. Last output: ` +
+    (typeof result === "string" ? result : JSON.stringify(result))
+  );
 }
 
 function waitFor(
@@ -86,21 +180,7 @@ function waitFor(
   predicate: (output: string) => boolean,
   timeoutMs = 5000
 ): string {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const result = cli(cmd);
-      if (predicate(result)) return result;
-    } catch {
-      // keep trying
-    }
-    sleep(500);
-  }
-  const result = cli(cmd);
-  if (predicate(result)) return result;
-  throw new Error(
-    `waitFor timed out after ${timeoutMs}ms. Last output: ${result}`
-  );
+  return waitUntil(() => cli(cmd), predicate, timeoutMs);
 }
 
 function waitForDom(selector: string, expected: string, timeoutMs = 5000) {
@@ -154,29 +234,29 @@ const HOST_PATH = `${HOST_NOTE}.md`;
  * content-read fallback.
  */
 function showInHostLeaf(path: string): void {
-  const code =
-    "(() => {" +
-    "  const leaves = [];" +
-    "  app.workspace.iterateAllLeaves(l => {" +
-    "    const t = l.view && l.view.getViewType ? l.view.getViewType() : '';" +
-    "    if (t === 'markdown' || t === 'kanban-board') leaves.push(l);" +
-    "  });" +
-    "  const leaf = leaves.find(l => l.view.containerEl.offsetParent !== null) ?? leaves[0];" +
-    "  if (!leaf) return 'no-leaf';" +
-    `  const file = app.vault.getAbstractFileByPath('${path}');` +
-    "  if (!file) return 'no-file';" +
+  const step = (target: string): "ok" | "no-leaf" | "no-file" | "opening" => {
+    const leaves: WorkspaceLeaf[] = [];
+    app.workspace.iterateAllLeaves((l) => {
+      const t = l.view && l.view.getViewType ? l.view.getViewType() : "";
+      if (t === "markdown" || t === "kanban-board") leaves.push(l);
+    });
+    const leaf = leaves.find((l) => l.view.containerEl.offsetParent !== null) ?? leaves[0];
+    if (!leaf) return "no-leaf";
+    const file = app.vault.getAbstractFileByPath(target);
+    if (!file) return "no-file";
     // openFile is async, so report success only once the view has actually
     // switched — otherwise callers race it. Re-entrant: a second poll won't
     // re-open. Both MarkdownView and KanbanView expose `file`.
-    `  if (leaf.view.file && leaf.view.file.path === '${path}') return 'ok';` +
-    "  leaf.openFile(file, { active: false });" +
-    "  return 'opening';" +
-    "})()";
+    const shown = (leaf.view as { file?: TFile | null }).file;
+    if (shown && shown.path === target) return "ok";
+    void leaf.openFile(file as TFile, { active: false });
+    return "opening";
+  };
   let out: string;
   try {
-    out = waitFor(
-      `eval code="${code}"`,
-      (o) => o.includes("ok") || o.includes("no-leaf"),
+    out = waitUntil(
+      () => evalFn(step, path),
+      (o) => o === "ok" || o === "no-leaf",
       8000
     );
   } catch (err: any) {
@@ -243,12 +323,13 @@ function cleanup() {
  * the machine it runs on. Tests that need a setting on still set it themselves.
  */
 function resetPluginSettings(): void {
-  evaluate(
-    "const p = app.plugins.plugins['minimalist-kanban']; " +
-    "p.settings.showCheckboxes = false; p.settings.showArchive = false; " +
-    "p.settings.enterNewline = false; p.settings.prependCards = false; " +
-    "p.saveSettings()"
-  );
+  evalFn(() => {
+    const p = (app as unknown as AppInternals).plugins.plugins["minimalist-kanban"];
+    Object.assign(p.settings, {
+      showCheckboxes: false, showArchive: false, enterNewline: false, prependCards: false,
+    });
+    void p.saveSettings();
+  });
 }
 
 /**
@@ -296,34 +377,45 @@ function createNote(name: string, content: string): void {
  */
 function resetUiState(): void {
   try {
-    evaluate(
-      "(() => {" +
-      "  document.querySelectorAll('.kb-item-edit, .kb-lane-title-input, .kb-add-item-input')" +
-      "    .forEach(el => {" +
-      "      el.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));" +
-      "      el.blur();" +
-      "    });" +
+    evalFn(() => {
+      document
+        .querySelectorAll<HTMLElement>(".kb-item-edit, .kb-lane-title-input, .kb-add-item-input")
+        .forEach((el) => {
+          el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          el.blur();
+        });
       // Unsent add-card text would otherwise come back as a draft notice when
       // the next test replaces the file under the open view.
-      "  document.querySelectorAll('.kb-add-item-input').forEach(el => {" +
-      "    el.value = ''; el.dispatchEvent(new Event('input', {bubbles:true}));" +
-      "  });" +
-      "  document.querySelectorAll('.kb-draft-dismiss').forEach(b => b.click());" +
+      document.querySelectorAll<HTMLTextAreaElement>(".kb-add-item-input").forEach((el) => {
+        el.value = "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      document.querySelectorAll<HTMLElement>(".kb-draft-dismiss").forEach((b) => b.click());
       // Obsidian's context menu is appended to body and survives a failed click
-      "  document.querySelectorAll('.menu').forEach(m => m.remove());" +
-      "})()"
-    );
+      document.querySelectorAll(".menu").forEach((m) => m.remove());
+    });
   } catch { /* best effort — never mask the real failure */ }
 }
 
 /** JSON map of every lane title to its card titles, for order assertions. */
-function laneMap(): string {
-  return evaluate(
-    "JSON.stringify([...document.querySelectorAll('.kb-lane')].map(l => " +
-      "l.querySelector('.kb-lane-title').textContent + ': ' + " +
-      "[...l.querySelectorAll('.kb-item-title')].map(i => i.textContent.trim()).join(', ')))"
+function laneMap(): string[] {
+  return evalFn(() =>
+    [...document.querySelectorAll(".kb-lane")].map(
+      (l) =>
+        l.querySelector(".kb-lane-title")?.textContent + ": " +
+        [...l.querySelectorAll(".kb-item-title")].map((i) => i.textContent?.trim()).join(", ")
+    )
   );
 }
+
+/**
+ * An element for synthDrag to act on: the card with this title, or the
+ * `index`th match of a CSS selector (default the first).
+ */
+type DragTarget = { card: string } | { css: string; index?: number };
+
+/** State synthDrag keeps on `window` between its stages. */
+type DragWindow = Window & { __drag: HTMLElement; __drop: HTMLElement; __dt: DataTransfer };
 
 /**
  * Synthetic drag-and-drop. SortableJS uses native HTML5 DnD in Electron,
@@ -332,46 +424,59 @@ function laneMap(): string {
  * dragstart on the draggable, dragenter/dragover/drop on the target, and
  * dragend — each stage in its own eval so Sortable sees separate turns.
  *
- * armExpr:  element receiving pointerdown (the drag handle, or the card)
- * dragExpr: the draggable element (the lane, or the card)
- * dropExpr: the drop target
+ * arm:  element receiving pointerdown (the drag handle, or the card)
+ * drag: the draggable element (the lane, or the card)
+ * drop: the drop target
  * at: where on the target to drop — "bottom" inserts after a card,
  *     "right" moves a lane past the target lane
  */
-function synthDrag(
-  armExpr: string,
-  dragExpr: string,
-  dropExpr: string,
-  at: "bottom" | "right"
-) {
-  evaluate([
-    "window.__mk = (x, y) => ({bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0})",
-    `window.__drag = ${dragExpr}`,
-    `window.__drop = ${dropExpr}`,
-    "window.__dt = new DataTransfer()",
-    `const arm = ${armExpr}`,
-    "const r = arm.getBoundingClientRect()",
-    "arm.dispatchEvent(new PointerEvent('pointerdown', window.__mk(r.x + 5, r.y + 5)))",
-  ].join("; "));
+function synthDrag(arm: DragTarget, drag: DragTarget, drop: DragTarget, at: "bottom" | "right") {
+  evalFn((armT: DragTarget, dragT: DragTarget, dropT: DragTarget) => {
+    const find = (t: DragTarget): HTMLElement => {
+      const el =
+        "card" in t
+          ? [...document.querySelectorAll(".kb-item")].find(
+              (i) => i.querySelector(".kb-item-title")?.textContent?.trim() === t.card
+            )
+          : document.querySelectorAll(t.css)[t.index ?? 0];
+      if (!el) throw new Error(`synthDrag: no element for ${JSON.stringify(t)}`);
+      return el as HTMLElement;
+    };
+    const w = window as unknown as DragWindow;
+    w.__drag = find(dragT);
+    w.__drop = find(dropT);
+    w.__dt = new DataTransfer();
+    const armEl = find(armT);
+    const r = armEl.getBoundingClientRect();
+    armEl.dispatchEvent(new PointerEvent("pointerdown", {
+      bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5, button: 0,
+    }));
+  }, arm, drag, drop);
   sleep(200);
-  evaluate([
-    "const r = window.__drag.getBoundingClientRect()",
-    "window.__drag.dispatchEvent(new DragEvent('dragstart', Object.assign(window.__mk(r.x + 10, r.y + 10), {dataTransfer: window.__dt})))",
-  ].join("; "));
+  evalFn(() => {
+    const w = window as unknown as DragWindow;
+    const r = w.__drag.getBoundingClientRect();
+    w.__drag.dispatchEvent(new DragEvent("dragstart", {
+      bubbles: true, cancelable: true, clientX: r.x + 10, clientY: r.y + 10, button: 0,
+      dataTransfer: w.__dt,
+    }));
+  });
   sleep(200);
-  const point =
-    at === "bottom"
-      ? "{x: t.x + t.width / 2, y: t.y + t.height - 2}"
-      : "{x: t.x + t.width - 5, y: t.y + 20}";
-  evaluate([
-    "const t = window.__drop.getBoundingClientRect()",
-    `const p = ${point}`,
-    "const o = Object.assign(window.__mk(p.x, p.y), {dataTransfer: window.__dt})",
-    "window.__drop.dispatchEvent(new DragEvent('dragenter', o))",
-    "window.__drop.dispatchEvent(new DragEvent('dragover', o))",
-    "window.__drop.dispatchEvent(new DragEvent('drop', o))",
-    "window.__drag.dispatchEvent(new DragEvent('dragend', o))",
-  ].join("; "));
+  evalFn((where: "bottom" | "right") => {
+    const w = window as unknown as DragWindow;
+    const t = w.__drop.getBoundingClientRect();
+    const p = where === "bottom"
+      ? { x: t.x + t.width / 2, y: t.y + t.height - 2 }
+      : { x: t.x + t.width - 5, y: t.y + 20 };
+    const o = {
+      bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0,
+      dataTransfer: w.__dt,
+    };
+    w.__drop.dispatchEvent(new DragEvent("dragenter", o));
+    w.__drop.dispatchEvent(new DragEvent("dragover", o));
+    w.__drop.dispatchEvent(new DragEvent("drop", o));
+    w.__drag.dispatchEvent(new DragEvent("dragend", o));
+  }, at);
 }
 
 function findCard(title: string): string {
@@ -442,35 +547,34 @@ const setupActionsBoard = () => setupBoard(ACTIONS_FILE, ACTIONS_PATH, ACTIONS_C
  * the whole state when it is nowhere.
  */
 function cardTextAfterAccept(): { text: string; state: string } {
-  const raw = evaluate(
-    "(() => {" +
-    "  const ta = document.querySelector('.kb-item-edit');" +
-    "  const titles = [...document.querySelectorAll('.kb-item-title')].map(e => e.textContent.trim());" +
-    "  const suggestions = document.querySelectorAll('.kb-link-suggest .suggestion-title').length;" +
-    "  return JSON.stringify({ open: !!ta, value: ta ? ta.value : null, titles, suggestions });" +
-    "})()"
-  );
-  const s = JSON.parse(raw.replace(/^=> /, ""));
+  const s = evalFn(() => {
+    const ta = document.querySelector<HTMLTextAreaElement>(".kb-item-edit");
+    const titles = [...document.querySelectorAll(".kb-item-title")].map((e) => e.textContent?.trim() ?? "");
+    const suggestions = document.querySelectorAll(".kb-link-suggest .suggestion-title").length;
+    return { open: !!ta, value: ta ? ta.value : null, titles, suggestions };
+  });
   return {
-    text: s.open ? s.value : s.titles.join(" | "),
+    // value is null exactly when the editor is closed
+    text: s.value ?? s.titles.join(" | "),
     state: JSON.stringify(s),
   };
 }
 
 function setPluginSetting(key: string, value: boolean): () => void {
-  const apply = (v: boolean) =>
-    evaluate(
-      `const p = app.plugins.plugins['minimalist-kanban']; ` +
-      `p.settings.${key} = ${v}; p.saveSettings()`
-    );
+  // Returns the value it replaced, so one call both reads and writes.
+  const apply = (v: boolean): boolean =>
+    evalFn((k: string, val: boolean) => {
+      const p = (app as unknown as AppInternals).plugins.plugins["minimalist-kanban"];
+      const was = p.settings[k] === true;
+      p.settings[k] = val;
+      void p.saveSettings();
+      return was;
+    }, key, v);
   // Restore what was actually there, not `!value`. Settings persist to the
   // plugin's data.json, which is NOT tracked in git — so assuming the previous
   // value was the opposite let a test that set an already-true setting flip it
   // false for every later run on this machine.
-  const previous = evaluate(
-    `app.plugins.plugins['minimalist-kanban'].settings.${key}`
-  ).includes("true");
-  apply(value);
+  const previous = apply(value);
   return () => { try { apply(previous); } catch { /* best effort */ } };
 }
 
@@ -720,17 +824,18 @@ test("mobile mode: lanes do not extend past board bottom", () => {
     cli("plugin:reload id=minimalist-kanban");
     waitForDom(".kb-lane", "3", 8000);
 
-    const result = evaluate(
-      '(() => {' +
-      '  const board = document.querySelector(".kb-board");' +
-      '  const lanes = document.querySelectorAll(".kb-lane");' +
-      '  const boardRect = board.getBoundingClientRect();' +
-      '  let maxBottom = 0;' +
-      '  lanes.forEach(l => { const r = l.getBoundingClientRect(); if (r.bottom > maxBottom) maxBottom = r.bottom; });' +
-      '  return JSON.stringify({ laneBtm: Math.round(maxBottom), boardBtm: Math.round(boardRect.bottom) });' +
-      '})()'
-    );
-    const { laneBtm, boardBtm } = JSON.parse(result.replace(/^=> /, ""));
+    const { laneBtm, boardBtm } = evalFn(() => {
+      const board = document.querySelector(".kb-board");
+      if (!board) throw new Error("no .kb-board");
+      let maxBottom = 0;
+      document.querySelectorAll(".kb-lane").forEach((l) => {
+        maxBottom = Math.max(maxBottom, l.getBoundingClientRect().bottom);
+      });
+      return {
+        laneBtm: Math.round(maxBottom),
+        boardBtm: Math.round(board.getBoundingClientRect().bottom),
+      };
+    });
     assert.ok(
       laneBtm <= boardBtm,
       `Lane bottom (${laneBtm}) should not exceed board bottom (${boardBtm})`
@@ -770,18 +875,16 @@ test("adding cards scrolls the lane to show the new item", () => {
   );
 
   // Check that the items container is scrolled to the bottom
-  const result = evaluate(
-    '(() => {' +
-    '  const items = document.querySelector(".kb-lane-items");' +
-    '  return JSON.stringify({' +
-    '    scrollTop: Math.round(items.scrollTop),' +
-    '    scrollHeight: items.scrollHeight,' +
-    '    clientHeight: items.clientHeight,' +
-    '    atBottom: items.scrollTop + items.clientHeight >= items.scrollHeight - 5' +
-    '  });' +
-    '})()'
-  );
-  const scroll = JSON.parse(result.replace(/^=> /, ""));
+  const scroll = evalFn(() => {
+    const items = document.querySelector(".kb-lane-items");
+    if (!items) throw new Error("no .kb-lane-items");
+    return {
+      scrollTop: Math.round(items.scrollTop),
+      scrollHeight: items.scrollHeight,
+      clientHeight: items.clientHeight,
+      atBottom: items.scrollTop + items.clientHeight >= items.scrollHeight - 5,
+    };
+  });
   assert.ok(
     scroll.atBottom,
     `Lane should be scrolled to bottom after adding cards (scrollTop=${scroll.scrollTop}, scrollHeight=${scroll.scrollHeight}, clientHeight=${scroll.clientHeight})`
@@ -805,9 +908,14 @@ const LINK_TARGET = "Link Target";
  */
 function ensureLinkTarget(): void {
   createNote(LINK_TARGET, "# Important Section\\nSome content");
-  waitFor(
-    `eval code="(() => { const f = app.vault.getAbstractFileByPath('${LINK_TARGET}.md'); if (!f) return 'no-file'; const c = app.metadataCache.getFileCache(f); return (c && c.headings && c.headings.length) ? 'indexed' : 'waiting'; })()"`,
-    (o) => o.includes("indexed"),
+  waitUntil(
+    () => evalFn((path: string) => {
+      const f = app.vault.getAbstractFileByPath(path);
+      if (!f) return "no-file";
+      const c = app.metadataCache.getFileCache(f as TFile);
+      return c && c.headings && c.headings.length ? "indexed" : "waiting";
+    }, `${LINK_TARGET}.md`),
+    (o) => o === "indexed",
     8000
   );
 }
@@ -1062,16 +1170,14 @@ test("drag: card moves across lanes and saves in order", () => {
   setupDragBoard();
 
   // Drop "card one" onto the bottom edge of "card three" (inserts after it)
-  synthDrag(findCard("card one"), findCard("card one"), findCard("card three"), "bottom");
+  synthDrag({ card: "card one" }, { card: "card one" }, { card: "card three" }, "bottom");
 
   waitFor(
     'dev:dom selector=".kb-lane" text all',
     (out) => /Beta[\s\S]*card three[\s\S]*card one/.test(out),
     5000
   );
-  const lanes = laneMap();
-  assert.ok(lanes.includes("Alpha: card two"), `Alpha should only have card two: ${lanes}`);
-  assert.ok(lanes.includes("Beta: card three, card one"), `Beta order wrong: ${lanes}`);
+  assert.deepEqual(laneMap(), ["Alpha: card two", "Beta: card three, card one"]);
 
   const saved = waitFor(
     `read path="${DRAG_PATH}"`,
@@ -1090,9 +1196,9 @@ test("drag: lane reorder via drag handle saves", () => {
   setupDragBoard();
   // Continues from the previous test's board: Alpha, Beta
   synthDrag(
-    "document.querySelector('.kb-lane .kb-lane-drag-handle')",
-    "document.querySelector('.kb-lane')",
-    "[...document.querySelectorAll('.kb-lane')][1]",
+    { css: ".kb-lane .kb-lane-drag-handle" },
+    { css: ".kb-lane" },
+    { css: ".kb-lane", index: 1 },
     "right"
   );
 
@@ -1285,24 +1391,28 @@ test("lane delete shows undo toast and restores lane with cards", () => {
  * and `to` are a plain string replacement on the current file content.
  */
 function externalEdit(from: string, to: string, path = ACTIONS_PATH): void {
-  evaluate(
-    `(() => { const f = app.vault.getAbstractFileByPath('${path}');` +
-    ` app.vault.read(f).then(c => app.vault.modify(f, c.replace(${JSON.stringify(from)}, ${JSON.stringify(to)}))); })()`
-  );
+  // Starts the async read/modify and returns at once (evalFn is synchronous
+  // only); callers poll for the effect.
+  evalFn((p: string, a: string, b: string) => {
+    const f = app.vault.getAbstractFileByPath(p) as TFile | null;
+    if (!f) throw new Error(`externalEdit: no file ${p}`);
+    void app.vault.read(f).then((c) => app.vault.modify(f, c.replace(a, b)));
+  }, path, from, to);
 }
 
 /** Type into lane `laneTitle`'s add-card box and tag the element so a remount is detectable. */
 function typeDraft(laneTitle: string, text: string): void {
-  evaluate(
-    "(() => {" +
-    `  const lane = [...document.querySelectorAll('.kb-lane')].find(l => l.querySelector('.kb-lane-title')?.textContent === '${laneTitle}');` +
-    "  const ta = lane.querySelector('.kb-add-item-input');" +
-    "  ta.focus();" +
-    `  ta.value = '${text}';` +
-    "  ta.dispatchEvent(new Event('input', {bubbles:true}));" +
-    "  ta.__kbProbe = true;" +
-    "})()"
-  );
+  evalFn((title: string, value: string) => {
+    const lane = [...document.querySelectorAll(".kb-lane")].find(
+      (l) => l.querySelector(".kb-lane-title")?.textContent === title
+    );
+    const ta = lane?.querySelector<Probed>(".kb-add-item-input");
+    if (!ta) throw new Error(`typeDraft: no add-card box in lane ${title}`);
+    ta.focus();
+    ta.value = value;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    ta.__kbProbe = true;
+  }, laneTitle, text);
 }
 
 test("external change: a half-typed card survives when the lanes are unchanged", () => {
@@ -1322,13 +1432,14 @@ test("external change: a half-typed card survives when the lanes are unchanged",
 
 /** Whether the focused element is still the tagged draft input, and what it holds. */
 function draftState(): { probe: boolean; value: string | null; drafts: number } {
-  return JSON.parse(evaluate(
-    "(() => {" +
-    "  const ta = document.activeElement;" +
-    "  return JSON.stringify({ probe: !!ta?.__kbProbe, value: ta?.value ?? null," +
-    "    drafts: document.querySelectorAll('.kb-draft-notice').length });" +
-    "})()"
-  ).replace(/^=> /, ""));
+  return evalFn(() => {
+    const ta = document.activeElement as Probed | null;
+    return {
+      probe: !!ta?.__kbProbe,
+      value: ta?.value ?? null,
+      drafts: document.querySelectorAll(".kb-draft-notice").length,
+    };
+  });
 }
 
 // SortableJS marks a drag from the first touch on a card, and the board
@@ -1338,37 +1449,38 @@ function draftState(): { probe: boolean; value: string | null; drafts: number } 
 // pointerup anywhere. The tap that focuses the add-card box is that pointerup.
 test("external change: a cancelled touch on a card does not force a remount once the box is tapped", () => {
   setupActionsBoard();
-  evaluate(
-    "(() => {" +
-    "  const card = document.querySelector('.kb-item');" +
-    "  const r = card.getBoundingClientRect();" +
-    "  const at = { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true," +
-    "    clientX: r.left + 10, clientY: r.top + 5, button: 0 };" +
-    "  card.dispatchEvent(new PointerEvent('pointerdown', at));" +
-    "  card.dispatchEvent(new PointerEvent('pointercancel', at));" +
-    "  document.querySelectorAll('.kb-add-item-input')[1].__kbProbe = true;" +
-    "})()"
-  );
+  evalFn(() => {
+    const card = document.querySelector(".kb-item");
+    if (!card) throw new Error("no .kb-item");
+    const r = card.getBoundingClientRect();
+    const at = {
+      bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true,
+      clientX: r.left + 10, clientY: r.top + 5, button: 0,
+    };
+    card.dispatchEvent(new PointerEvent("pointerdown", at));
+    card.dispatchEvent(new PointerEvent("pointercancel", at));
+    document.querySelectorAll<Probed>(".kb-add-item-input")[1].__kbProbe = true;
+  });
   // Control: with the mark still set, an external change remounts. Without
   // this the test would pass whether or not the touch did anything.
   externalEdit("- beta", "- beta\n- remote one");
   waitFor('dev:dom selector=".kb-item-title" text all', (o) => o.includes("remote one"), 5000);
   assert.equal(
-    evaluate("!!document.querySelectorAll('.kb-add-item-input')[1].__kbProbe").replace(/^=> /, ""),
-    "false",
+    evalFn(() => !!document.querySelectorAll<Probed>(".kb-add-item-input")[1].__kbProbe),
+    false,
     "Setup: the cancelled touch should have left SortableJS's drag mark set"
   );
 
-  evaluate(
-    "(() => {" +
-    "  const ta = document.querySelectorAll('.kb-add-item-input')[1];" +
-    "  const t = ta.getBoundingClientRect();" +
-    "  const tap = { bubbles: true, cancelable: true, pointerId: 8, pointerType: 'touch', isPrimary: true," +
-    "    clientX: t.left + 5, clientY: t.top + 5, button: 0 };" +
-    "  ta.dispatchEvent(new PointerEvent('pointerdown', tap));" +
-    "  ta.dispatchEvent(new PointerEvent('pointerup', tap));" +
-    "})()"
-  );
+  evalFn(() => {
+    const ta = document.querySelectorAll(".kb-add-item-input")[1];
+    const t = ta.getBoundingClientRect();
+    const tap = {
+      bubbles: true, cancelable: true, pointerId: 8, pointerType: "touch", isPrimary: true,
+      clientX: t.left + 5, clientY: t.top + 5, button: 0,
+    };
+    ta.dispatchEvent(new PointerEvent("pointerdown", tap));
+    ta.dispatchEvent(new PointerEvent("pointerup", tap));
+  });
   typeDraft("Two", "half-typed");
   externalEdit("- remote one", "- remote one\n- remote two");
   waitFor('dev:dom selector=".kb-item-title" text all', (o) => o.includes("remote two"), 5000);
