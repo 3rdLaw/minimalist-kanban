@@ -27,6 +27,12 @@ export interface Lane {
   items: Item[];
   /** Unrecognized markdown under this lane, preserved in document order. */
   extra?: ExtraBlock[];
+  /**
+   * The blank lines that end the lane, before the next heading. They belong
+   * to the lane rather than to its last card, so a card added or moved to
+   * the end goes before them.
+   */
+  trailing?: string[];
 }
 
 export interface Board {
@@ -38,6 +44,8 @@ export interface Board {
   preamble?: string[];
   /** Unrecognized markdown in the archive section, preserved in document order. */
   archiveExtra?: ExtraBlock[];
+  /** The blank lines that end the archive section; see `Lane.trailing`. */
+  archiveTrailing?: string[];
 }
 
 let counter = 0;

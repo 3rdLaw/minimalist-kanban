@@ -683,3 +683,94 @@ describe("task statuses", () => {
     expect(serializeBoard(parseBoard(saved))).toBe(saved);
   });
 });
+
+// ── Blank lines at the end of a list ─────────────────────
+
+describe("blank lines at the end of a list", () => {
+  const BOARD = doc("## A", "- [ ] one", "- [ ] two", "", "## B", "- [ ] three");
+  const card = (title: string) => ({ id: `new-${title}`, title, checked: false });
+
+  test("a board saved with no change is unchanged", () => {
+    for (const md of [
+      BOARD,
+      doc("## A", "- [ ] one", "", "", "", "## B"),
+      doc("## A", "", "- [ ] one", "> note", "", "## B", "", "## C"),
+      doc("## A", "- [ ] one", "", "---", "", "## Archive", "- [x] old", "", "> note"),
+    ]) {
+      expect(serializeBoard(parseBoard(md))).toBe(md);
+    }
+  });
+
+  test("an archive section with nothing but blank lines is kept", () => {
+    const md = doc("## A", "- [ ] one", "", "---", "", "## Archive", "");
+    expect(serializeBoard(parseBoard(md))).toBe(doc("## A", "- [ ] one", "", "---", "", "## Archive"));
+  });
+
+  test("a card added to a list goes right after its last card", () => {
+    const board = parseBoard(BOARD);
+    board.lanes[0].items.push(card("new"));
+    expect(serializeBoard(board)).toBe(
+      doc("## A", "- [ ] one", "- [ ] two", "- [ ] new", "", "## B", "- [ ] three")
+    );
+  });
+
+  test("cards added after each re-read stay together", () => {
+    let md = BOARD;
+    for (const title of ["added 1", "added 2", "added 3"]) {
+      const board = parseBoard(md);
+      board.lanes[0].items.push(card(title));
+      md = serializeBoard(board);
+    }
+    expect(md).toBe(
+      doc(
+        "## A", "- [ ] one", "- [ ] two", "- [ ] added 1", "- [ ] added 2", "- [ ] added 3",
+        "", "## B", "- [ ] three"
+      )
+    );
+  });
+
+  test("moving a list's last card to the top leaves the blank line before the next list", () => {
+    const board = parseBoard(BOARD);
+    const items = board.lanes[0].items;
+    items.unshift(items.pop()!);
+    expect(serializeBoard(board)).toBe(
+      doc("## A", "- [ ] two", "- [ ] one", "", "## B", "- [ ] three")
+    );
+  });
+
+  test("a card moved into an empty list goes right under its heading", () => {
+    const board = parseBoard(doc("## A", "- [ ] one", "", "## Empty", "", "## C", "- [ ] three"));
+    board.lanes[1].items.push(board.lanes[0].items.pop()!);
+    expect(serializeBoard(board)).toBe(
+      doc("## A", "", "## Empty", "- [ ] one", "", "## C", "- [ ] three")
+    );
+  });
+
+  test("more than one blank line before the next list is kept, after the new card", () => {
+    const board = parseBoard(doc("## A", "- [ ] one", "", "", "## B"));
+    board.lanes[0].items.push(card("new"));
+    expect(serializeBoard(board)).toBe(doc("## A", "- [ ] one", "- [ ] new", "", "", "## B"));
+  });
+
+  test("a note after the last card stays with it; the blank line stays at the end", () => {
+    const board = parseBoard(doc("## A", "- [ ] one", "> note", "", "## B"));
+    board.lanes[0].items.push(card("new"));
+    expect(serializeBoard(board)).toBe(doc("## A", "- [ ] one", "> note", "- [ ] new", "", "## B"));
+  });
+
+  test("the last list in the file", () => {
+    for (const md of [doc("## A", "- [ ] one"), doc("## A", "- [ ] one", "")]) {
+      const board = parseBoard(md);
+      board.lanes[0].items.push(card("new"));
+      expect(serializeBoard(board)).toBe(doc("## A", "- [ ] one", "- [ ] new"));
+    }
+  });
+
+  test("a card archived goes right after the last archived card", () => {
+    const board = parseBoard(doc("## A", "- [ ] one", "", "---", "", "## Archive", "- [x] old", "", ""));
+    board.archive.push(board.lanes[0].items.pop()!);
+    expect(serializeBoard(board)).toBe(
+      doc("## A", "", "---", "", "## Archive", "- [x] old", "- [ ] one", "")
+    );
+  });
+});

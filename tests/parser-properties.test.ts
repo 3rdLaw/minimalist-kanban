@@ -24,9 +24,11 @@ function shape(board: Board) {
       title: lane.title,
       items: lane.items.map((item) => ({ title: item.title, checked: item.checked })),
       extra: (lane.extra ?? []).map((block) => block.lines),
+      trailing: lane.trailing,
     })),
     archive: board.archive.map((item) => ({ title: item.title, checked: item.checked })),
     archiveExtra: (board.archiveExtra ?? []).map((block) => block.lines),
+    archiveTrailing: board.archiveTrailing,
   };
 }
 

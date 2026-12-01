@@ -221,7 +221,31 @@ export function parseBoard(markdown: string): Board {
 
   while (preamble.length > 0 && preamble[preamble.length - 1] === "") preamble.pop();
 
-  return { lanes, archive, frontmatter, preamble, archiveExtra };
+  for (const lane of lanes) lane.trailing = takeTrailingBlanks(lane.items, lane.extra!);
+  const archiveTrailing = takeTrailingBlanks(archive, archiveExtra);
+
+  return { lanes, archive, frontmatter, preamble, archiveExtra, archiveTrailing };
+}
+
+/**
+ * Removes the blank lines that end a lane (or the archive) from its opaque
+ * blocks and returns them. As parsed, the blank line before the next
+ * heading is an opaque block anchored to the lane's last card, and a card
+ * added or moved to the end would be written after it, separated from the
+ * list (and with a fresh blank line before the next heading, so the list
+ * grew double-spaced). Kept apart, they are written after the lane's last
+ * card whichever card that is.
+ */
+function takeTrailingBlanks(items: Item[], extra: ExtraBlock[]): string[] {
+  const last = extra[extra.length - 1];
+  // Only a block anchored to the last card (or, in a lane with no cards, to
+  // the heading) is at the end of the lane.
+  if (!last || last.afterItemId !== items[items.length - 1]?.id) return [];
+  let cut = last.lines.length;
+  while (cut > 0 && last.lines[cut - 1].trim() === "") cut--;
+  const trailing = last.lines.splice(cut);
+  if (last.lines.length === 0) extra.pop();
+  return trailing;
 }
 
 /**
@@ -274,11 +298,13 @@ export function serializeBoard(board: Board): string {
         lines.push(...block.lines);
       }
     }
+    lines.push(...(lane.trailing ?? []));
     if (lines[lines.length - 1] !== "") lines.push("");
   }
 
   const archiveExtra = board.archiveExtra ?? [];
-  if (board.archive.length > 0 || archiveExtra.length > 0) {
+  const archiveTrailing = board.archiveTrailing ?? [];
+  if (board.archive.length > 0 || archiveExtra.length > 0 || archiveTrailing.length > 0) {
     lines.push("---", "", "## Archive");
     serializeExtra(lines, archiveExtra, undefined);
     for (const item of board.archive) {
@@ -290,6 +316,7 @@ export function serializeBoard(board: Board): string {
         lines.push(...block.lines);
       }
     }
+    lines.push(...archiveTrailing);
     if (lines[lines.length - 1] !== "") lines.push("");
   }
 
