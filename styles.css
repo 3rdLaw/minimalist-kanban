@@ -2,7 +2,11 @@
   overflow: hidden;
 }
 
+/* Board text follows Obsidian's "Font size" setting (--font-text-size, 16px
+   by default): 13px and 11px at the default, in proportion otherwise. */
 .kb-board {
+  --kb-font-size: calc(var(--font-text-size, 16px) * 13 / 16);
+  --kb-font-size-small: calc(var(--font-text-size, 16px) * 11 / 16);
   display: flex;
   gap: 12px;
   padding: 16px;
@@ -56,7 +60,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--kb-font-size);
   font-weight: 600;
   cursor: pointer;
   padding: 2px 4px;
@@ -71,7 +75,7 @@
 .kb-lane-title-input {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--kb-font-size);
   font-weight: 600;
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
@@ -86,7 +90,7 @@
 }
 
 .kb-lane-count {
-  font-size: 11px;
+  font-size: var(--kb-font-size-small);
   color: var(--text-muted);
   background: var(--background-modifier-hover);
   border-radius: 10px;
@@ -185,7 +189,7 @@
   flex: 1;
   cursor: pointer;
   word-break: break-word;
-  font-size: 13px;
+  font-size: var(--kb-font-size);
   line-height: 1.4;
   padding: 1px 0;
   white-space: pre-wrap;
@@ -236,7 +240,7 @@ body:not(.is-mobile) .kb-item-title pre:not(:hover) > button.copy-code-button {
   background: transparent;
   border: none;
   color: var(--text-normal);
-  font-size: 13px;
+  font-size: var(--kb-font-size);
   line-height: 1.4;
   font-family: inherit;
   padding: 1px 0;
@@ -260,7 +264,7 @@ body:not(.is-mobile) .kb-item-title pre:not(:hover) > button.copy-code-button {
   border-radius: 6px;
   padding: 6px 10px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--kb-font-size);
   font-family: inherit;
   outline: none;
   resize: none;
@@ -366,7 +370,7 @@ body:not(.is-mobile) .kb-item-title pre:not(:hover) > button.copy-code-button {
   border-radius: 8px;
   cursor: pointer;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--kb-font-size);
   font-family: inherit;
   transition: background 0.15s, color 0.15s;
 }

@@ -17,6 +17,8 @@ declare const app: App;
 /** Obsidian internals the tests reach for, which the public typings leave out. */
 interface AppInternals {
   emulateMobile(on: boolean): void;
+  updateFontSize(): void;
+  vault: { getConfig(key: string): unknown; setConfig(key: string, value: unknown): void };
   plugins: {
     plugins: Record<string, { settings: Record<string, unknown>; saveSettings(): Promise<void> }>;
   };
@@ -1402,6 +1404,49 @@ test("layout: right-to-left cards are right-aligned", () => {
   for (const start of ["short", "Nested list"]) {
     const c = cards.find((x) => x.text.startsWith(start));
     assert.ok(c && c.direction === "ltr" && c.textLeft <= 1, `"${start}" is not left to right: ${msg}`);
+  }
+});
+
+/** Obsidian's "Font size" setting (Appearance), applied at once; returns the previous value. */
+function setBaseFontSize(px: number): number {
+  return evalFn((size: number) => {
+    const a = app as unknown as AppInternals;
+    const before = a.vault.getConfig("baseFontSize") as number;
+    a.vault.setConfig("baseFontSize", size);
+    a.updateFontSize();
+    return before;
+  }, px);
+}
+
+/** The computed font size of the board's text, by element. */
+function boardFontSizes(): Record<string, string> {
+  return evalFn(() => {
+    const sizes: Record<string, string> = {};
+    for (const sel of [".kb-lane-title", ".kb-lane-count", ".kb-item-title", ".kb-add-item-input", ".kb-add-lane-btn"]) {
+      const el = document.querySelector(sel);
+      sizes[sel] = el ? getComputedStyle(el).fontSize : "missing";
+    }
+    return sizes;
+  });
+}
+
+test("layout: the board's text follows Obsidian's font size, and is unchanged at the default", () => {
+  setupLayoutBoard();
+  const before = setBaseFontSize(16);
+  try {
+    const atDefault = boardFontSizes();
+    assert.deepEqual(atDefault, {
+      ".kb-lane-title": "13px", ".kb-lane-count": "11px", ".kb-item-title": "13px",
+      ".kb-add-item-input": "13px", ".kb-add-lane-btn": "13px",
+    });
+    setBaseFontSize(24);
+    const at24 = boardFontSizes();
+    assert.deepEqual(at24, {
+      ".kb-lane-title": "19.5px", ".kb-lane-count": "16.5px", ".kb-item-title": "19.5px",
+      ".kb-add-item-input": "19.5px", ".kb-add-lane-btn": "19.5px",
+    });
+  } finally {
+    setBaseFontSize(typeof before === "number" ? before : 16);
   }
 });
 
