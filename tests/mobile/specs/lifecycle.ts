@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { obsidianPage } from "wdio-obsidian-service";
 import {
   BOARD,
+  QUARANTINE,
   KEYCODE,
   WEBVIEW,
   inLane,
@@ -33,7 +34,8 @@ async function shell(command: string, args: string[]): Promise<string> {
  * reads the board file straight from the device's storage.
  * `bug` marks a variant that currently loses the card (see knownBug).
  */
-export function backgroundKillSpec(backgroundMs: number, bug?: string): void {
+export function backgroundKillSpec(backgroundMs: number, opts: { bug?: string; quarantine?: string } = {}): void {
+  const { bug, quarantine } = opts;
   describe(`App lifecycle on Android (killed ${backgroundMs}ms after Home)`, function () {
     before(async function () {
       const platform = await obsidianPage.getPlatform();
@@ -41,7 +43,8 @@ export function backgroundKillSpec(backgroundMs: number, bug?: string): void {
       await obsidianPage.resetVault();
     });
 
-    it(`keeps a card added just before the app is sent to the background and killed ${backgroundMs}ms later`, async function () {
+    const test = quarantine && !QUARANTINE ? it.skip : it;
+    test(`${quarantine ? "[quarantined] " : ""}keeps a card added just before the app is sent to the background and killed ${backgroundMs}ms later`, async function () {
       await openBoard(BOARD, 3);
       const file = `${obsidianPage.getVaultPath()}/${BOARD}`;
       // Control: the file is readable at that path and holds the board.
