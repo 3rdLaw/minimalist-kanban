@@ -105,6 +105,10 @@ describe("Minimalist Kanban on Android", function () {
   });
 
   afterEach(async function () {
+    if (this.currentTest?.state === "failed") {
+      const name = this.currentTest.title.replace(/[^a-z0-9]+/gi, "-").slice(0, 60);
+      await screenshot(`failed-${name}`).catch((e) => console.log("no failure screenshot:", e));
+    }
     await dismissKeyboard().catch(() => {});
   });
 

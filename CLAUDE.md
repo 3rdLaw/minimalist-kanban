@@ -19,6 +19,8 @@ Markdown file is the source of truth for every board.
   `obsidian` CLI reports every error at exit code 0).
 - [MOBILE.md](docs/MOBILE.md): Android keyboard and phone layout. Read it before
   changing layout CSS or anything that positions UI on mobile.
+- [MOBILE-E2E.md](docs/MOBILE-E2E.md): draft. The real Obsidian Android app in
+  a headless emulator (`npm run test:mobile`); setup, limits and quirks.
 - [PUBLISHING.md](docs/PUBLISHING.md): lint expectations, version bump, and release.
 
 ## Commands
@@ -77,7 +79,8 @@ isn't available, say so and don't report the e2e suite as passing.
   `KanbanView.setViewData`, `reconcile.ts`, or input handling.
 - **Mobile behaviour needs a real device.** `app.emulateMobile(true)` does not
   reproduce the Android keyboard resize. Changes to keyboard handling can't be
-  verified on desktop; say so rather than claiming they work.
+  verified on desktop; say so rather than claiming they work. The Android
+  emulator suite (MOBILE-E2E.md) does reproduce it, when it is set up.
 - **Svelte components are plain JavaScript in legacy mode** with callback
   props (ARCHITECTURE.md, constraints 4 and 5). Don't convert them to runes or
   `lang="ts"` as a side effect of other work.

@@ -22,8 +22,10 @@ export const config: WebdriverIO.Config = {
       browserVersion: env.OBSIDIAN_MOBILE_VERSION || "latest",
       platformName: "Android",
       "appium:automationName": "UiAutomator2",
-      // The service launches this AVD if no device is attached. It must
-      // have hw.keyboard=no or the soft keyboard never opens.
+      // A running emulator for this AVD is reused. If none is running Appium
+      // boots one with avdArgs, but tests started straight after a cold boot
+      // fail (see emulator.sh), so `npm run test:mobile` boots it first.
+      // The AVD must have hw.keyboard=no or the soft keyboard never opens.
       "appium:avd": env.OBSIDIAN_AVD || "obsidian_test",
       "appium:avdLaunchTimeout": 180_000,
       "appium:avdReadyTimeout": 180_000,
@@ -59,6 +61,6 @@ export const config: WebdriverIO.Config = {
   logLevel: "warn",
   outputDir: path.join(import.meta.dirname, "artifacts/logs"),
 
-  cacheDir: path.join(root, ".obsidian-cache"),
+  cacheDir: path.join(import.meta.dirname, ".obsidian-cache"),
   injectGlobals: false,
 };

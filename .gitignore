@@ -11,5 +11,5 @@ tests/e2e/minimalist-kanban-vault/.obsidian/graph.json
 tests/e2e/minimalist-kanban-vault/.obsidian/plugins/
 
 # Android e2e (docs/MOBILE-E2E.md): downloaded APK/chromedriver, run output
-.obsidian-cache/
+tests/mobile/.obsidian-cache/
 tests/mobile/artifacts/

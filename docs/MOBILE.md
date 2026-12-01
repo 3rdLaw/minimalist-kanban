@@ -27,7 +27,7 @@ These rules live in `styles.css`, scoped to `.is-mobile`. `.view-content` is the
 - `window.innerHeight`, `visualViewport.height`, and `screen.height` all remain unchanged when the keyboard is open
 - Obsidian resizes `.view-content` internally (via its Capacitor/native bridge), not through viewport mechanics
 - The `VirtualKeyboard` API (`navigator.virtualKeyboard`) is available in Obsidian's Android WebView but was not needed for this fix
-- Desktop mobile emulation (`app.emulateMobile(true)`) does **not** replicate the keyboard resize behavior — test on a real device
+- Desktop mobile emulation (`app.emulateMobile(true)`) does **not** replicate the keyboard resize behavior — test on a real device, or in the real Android app in an emulator, which does reproduce it ([MOBILE-E2E.md](MOBILE-E2E.md))
 
 ### Phone-specific padding
 
