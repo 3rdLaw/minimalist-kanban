@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "npx tsx tests/e2e/sanity.e2e.ts",
-    "test:e2e:live": "E2E_TARGET=live npx tsx tests/e2e/sanity.e2e.ts"
+    "test:e2e:live": "E2E_TARGET=live npx tsx tests/e2e/sanity.e2e.ts",
+    "test:mobile": "tests/mobile/emulator.sh start && npm --prefix tests/mobile test"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

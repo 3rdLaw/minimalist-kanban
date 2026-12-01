@@ -24,5 +24,7 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true
   },
-  "include": ["tests/**/*.ts", "tests/**/*.d.ts"]
+  "include": ["tests/**/*.ts", "tests/**/*.d.ts"],
+  // The Android specs use mocha globals; tests/mobile/tsconfig.json checks them.
+  "exclude": ["tests/mobile/**"]
 }
