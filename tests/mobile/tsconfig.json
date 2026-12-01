@@ -1,0 +1,15 @@
+{
+  // The Android e2e specs (docs/MOBILE-E2E.md). Checked separately from
+  // tsconfig.tests.json because mocha's and vitest's global test APIs
+  // (describe/it/...) cannot both be declared in one program.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "@wdio/globals/types", "@wdio/mocha-framework", "wdio-obsidian-service"],
+    "lib": ["dom", "dom.iterable", "es2022"],
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "include": ["./**/*.ts", "./**/*.mts"]
+}
