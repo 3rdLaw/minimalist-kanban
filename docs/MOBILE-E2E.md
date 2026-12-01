@@ -70,8 +70,8 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
     the Android clipboard (read with `getClipboard`), a tap on the text does
     not dismiss it, Dismiss does.
 15. A `[[` suggestion is accepted with a tap.
-16. `[[` suggestions for the add-card box under a long list are above the
-    keyboard (expected failure, see below).
+16. `[[` suggestions for the add-card box under a long list open above the
+    keyboard, and one is accepted with a tap there.
 17. The card menu opens with a tap on ⋮; "Edit card" opens the keyboard.
 18. "Move to list" (flat on phones), Delete, and a tap on Undo.
 19. The add-card box under a full list is clear of Obsidian's floating

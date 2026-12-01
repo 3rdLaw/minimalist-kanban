@@ -281,11 +281,24 @@ export class LinkSuggest {
     this.containerEl.classList.add("is-active");
   }
 
+  /**
+   * The soft keyboard's height on mobile, 0 elsewhere. The viewport never
+   * shrinks for it (innerHeight stays the same), but Obsidian publishes it on
+   * the root element as --keyboard-height (docs/MOBILE.md).
+   */
+  private keyboardHeight(): number {
+    const value = this.win.getComputedStyle(this.doc.documentElement).getPropertyValue("--keyboard-height");
+    return parseFloat(value) || 0;
+  }
+
   private position(): void {
     if (!this.textarea) return;
     const rect = this.textarea.getBoundingClientRect();
     const viewportHeight = this.win.innerHeight;
-    const spaceBelow = viewportHeight - rect.bottom;
+    // The keyboard covers the bottom of the viewport, so the room below ends
+    // at its top. `bottom` below is still measured from the viewport's own
+    // bottom edge, which the keyboard does not move.
+    const spaceBelow = viewportHeight - this.keyboardHeight() - rect.bottom;
 
     const props: Record<string, string> = {
       "--kb-suggest-left": rect.left + "px",

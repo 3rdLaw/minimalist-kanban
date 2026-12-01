@@ -348,13 +348,24 @@ describe("Keyboard, menus and notices on Android", function () {
     const box = (await rectOf(".kb-test-leaf .kb-lane .kb-add-item-input:focus"))!;
     const visibleBottom = g.innerHeight - g.keyboardHeight;
     await screenshot("link-suggest-long-list");
-    await knownBug("link suggestions placed under the soft keyboard", async () => {
-      assert.ok(
-        popup.bottom <= visibleBottom + 1 && popup.top >= 0,
-        `popup spans y=${popup.top}..${popup.bottom} but the keyboard starts at ${visibleBottom} ` +
-          `(innerHeight ${g.innerHeight}, keyboard ${g.keyboardHeight}, add-card box y=${box.top}..${box.bottom})`,
-      );
+    console.log("link suggest, long list:", JSON.stringify({ popup, box, visibleBottom }));
+    assert.ok(
+      popup.bottom <= visibleBottom + 1 && popup.top >= 0,
+      `popup spans y=${popup.top}..${popup.bottom} but the keyboard starts at ${visibleBottom} ` +
+        `(innerHeight ${g.innerHeight}, keyboard ${g.keyboardHeight}, add-card box y=${box.top}..${box.bottom})`,
+    );
+    // And a suggestion there is accepted with a tap.
+    await browser.keys("Proj");
+    const item = await waitFor(
+      () => byText(".kb-link-suggest.is-active .suggestion-title", "Project plan"),
+      "no suggestion for Project plan",
+    );
+    await tap(item);
+    await browser.waitUntil(async () => (await draftState()).value === "[[Project plan]]", {
+      timeout: 5000,
+      timeoutMsg: "suggestion not inserted",
     });
+    assert.ok(await browser.isKeyboardShown(), "accepting the suggestion closed the keyboard");
   });
 
   it("opens the card menu with a tap and edits from it with the keyboard up", async function () {

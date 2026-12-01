@@ -411,6 +411,30 @@ describe("LinkSuggest", () => {
       scroller.remove();
     });
 
+    test("opens above the textarea when the soft keyboard covers the space below it", () => {
+      // jsdom's window is 768px tall. The textarea at y=470..500 has 268px
+      // below it, which is room enough, until a 336px keyboard covers it.
+      ({ textarea, suggest } = setup());
+      textarea.getBoundingClientRect = () =>
+        ({ left: 10, top: 470, bottom: 500, width: 100 }) as DOMRect;
+      const popup = () => document.querySelector<HTMLElement>(".kb-link-suggest")!;
+
+      typeInto(textarea, "[[");
+      expect(popup().style.getPropertyValue("--kb-suggest-top")).toBe("502px");
+      suggest.close();
+
+      document.documentElement.style.setProperty("--keyboard-height", "336.38095px");
+      try {
+        typeInto(textarea, "[[P");
+        expect(popup().style.getPropertyValue("--kb-suggest-top")).toBe("auto");
+        // Measured from the viewport's bottom, which the keyboard does not
+        // move: 768 - 470 + 2.
+        expect(popup().style.getPropertyValue("--kb-suggest-bottom")).toBe("300px");
+      } finally {
+        document.documentElement.style.removeProperty("--keyboard-height");
+      }
+    });
+
     test("detach removes its document and window listeners", () => {
       ({ textarea, suggest } = setup());
       const docRemove = vi.spyOn(document, "removeEventListener");
