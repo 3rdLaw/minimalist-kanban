@@ -2,6 +2,7 @@
   import { MarkdownRenderer, Platform } from "obsidian";
   import { afterUpdate, onDestroy, onMount } from "svelte";
   import { LinkSuggest } from "./LinkSuggest";
+  import { enterAddsNewline, isSubmitKey } from "./enterKey";
 
   export let item;
   export let settings;
@@ -21,6 +22,9 @@
   let renderVersion = 0;
   let linkSuggest;
 
+  // When Enter adds a new line it cannot submit, so a button must.
+  $: enterNewline = enterAddsNewline(settings, Platform.isMobile);
+
   function renderMarkdown(el) {
     if (!el || !app) return;
     if (lastRenderedTitle === item.title) return;
@@ -29,7 +33,7 @@
     const title = item.title;
     // Render off-DOM: an older asynchronous render must never be able to
     // append stale content into the visible card while a newer one is pending.
-    const renderedEl = document.createElement("div");
+    const renderedEl = createDiv();
     const applyRender = () => {
       if (version !== renderVersion || title !== item.title) return;
       el.replaceChildren(...renderedEl.childNodes);
@@ -38,9 +42,9 @@
       // paragraph followed by a list, say) must keep its other blocks.
       const blocks = Array.from(el.children);
       if (blocks.length > 0 && blocks.every((b) => b.tagName === "P")) {
-        const fragment = document.createDocumentFragment();
+        const fragment = createFragment();
         blocks.forEach((p, i) => {
-          if (i > 0) fragment.appendChild(document.createElement("br"));
+          if (i > 0) fragment.createEl("br");
           fragment.append(...p.childNodes);
         });
         el.replaceChildren(fragment);
@@ -69,16 +73,11 @@
         });
       });
     };
-    const rendered = MarkdownRenderer.render(app, title, renderedEl, filePath, viewComponent);
-    if (rendered && typeof rendered.then === "function") {
-      rendered.then(applyRender, () => {
-        // Failed render: clear the memo (unless a newer render superseded
-        // this one) so the next update retries instead of staying blank.
-        if (version === renderVersion) lastRenderedTitle = "";
-      });
-    } else {
-      applyRender();
-    }
+    MarkdownRenderer.render(app, title, renderedEl, filePath, viewComponent).then(applyRender, () => {
+      // Failed render: clear the memo (unless a newer render superseded
+      // this one) so the next update retries instead of staying blank.
+      if (version === renderVersion) lastRenderedTitle = "";
+    });
   }
 
   onMount(() => {
@@ -100,8 +99,10 @@
 
   function autoResize(el) {
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + "px";
+    // Drop the inline height first so scrollHeight measures the text, not the
+    // previous size (no stylesheet sets a height, so this is height: auto).
+    el.setCssProps({ height: "" });
+    el.setCssProps({ height: el.scrollHeight + "px" });
   }
 
   function handleTitleClick(e) {
@@ -122,7 +123,7 @@
     editing = true;
     editValue = item.title;
     lastRenderedTitle = "";
-    setTimeout(() => {
+    window.setTimeout(() => {
       if (editInput) {
         autoResize(editInput);
         editInput.focus();
@@ -139,8 +140,8 @@
           // Wait for it to settle, then scroll the card into view.
           // Fire twice — the resize timing varies by device.
           const card = editInput.closest(".kb-item");
-          setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 500);
-          setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 1000);
+          window.setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 500);
+          window.setTimeout(() => card?.scrollIntoView({ block: "nearest" }), 1000);
         }
       }
     }, 0);
@@ -161,11 +162,7 @@
     if (e.isComposing) return;
     if (linkSuggest?.handleKeydown(e)) return;
 
-    const isSubmit = settings.enterNewline
-      ? e.key === "Enter" && e.shiftKey
-      : e.key === "Enter" && !e.shiftKey;
-
-    if (isSubmit) {
+    if (isSubmitKey(e, enterNewline)) {
       e.preventDefault();
       editInput?.blur();
     } else if (e.key === "Escape") {
@@ -173,6 +170,18 @@
       linkSuggest = null;
       editing = false;
     }
+  }
+
+  // The submit button must not take focus before its click: it commits by
+  // blurring the editor, exactly as Enter-submit does.
+  function keepFocus(e) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function commitEdit(e) {
+    e.stopPropagation();
+    editInput?.blur();
   }
 
   function toggleChecked(e) {
@@ -209,8 +218,21 @@
       data-draft-original={item.title}
       data-draft-label="Card"
       class="kb-item-edit"
+      enterkeyhint={enterNewline ? "enter" : "done"}
       rows="1"
     ></textarea>
+    {#if enterNewline}
+      <button
+        class="kb-submit-btn"
+        on:pointerdown={keepFocus}
+        on:mousedown={keepFocus}
+        on:touchstart|stopPropagation
+        on:click={commitEdit}
+        aria-label="Save card"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </button>
+    {/if}
   {:else}
     <!-- svelte-ignore a11y-click-events-have-key-events -->
     <!-- svelte-ignore a11y-no-static-element-interactions -->

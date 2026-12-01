@@ -312,7 +312,12 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
       }
       try {
         if (hasCli) {
-          last = execFileSync(cliBin, [`vault=${opts.vaultName}`, "eval", `code=${probe}`], { env, encoding: "utf-8", timeout: 5_000 });
+          // stderr piped, not inherited: until the app is listening every
+          // probe prints "The CLI is unable to find Obsidian..." there. It is
+          // kept in `last` for the timeout message instead.
+          last = execFileSync(cliBin, [`vault=${opts.vaultName}`, "eval", `code=${probe}`], {
+            env, encoding: "utf-8", timeout: 5_000, stdio: ["ignore", "pipe", "pipe"],
+          });
           const m = /^=> (.*)$/m.exec(last);
           if (m) {
             const s = JSON.parse(m[1]) as { ready: boolean; plugins: string[] };
@@ -323,7 +328,8 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
           if ((JSON.parse(last) as { plugins: string[] }).plugins.includes(opts.pluginId)) break;
         }
       } catch (e) {
-        last = String((e as { stdout?: string }).stdout ?? (e as Error).message);
+        const err = e as { stdout?: string; stderr?: string; message: string };
+        last = [err.stdout, err.stderr].filter(Boolean).join("\n") || err.message;
       }
       if (Date.now() > deadline) throw new Error(`sandbox: not ready after ${READY_TIMEOUT_MS}ms. Last: ${last.trim()}`);
       nap(200);

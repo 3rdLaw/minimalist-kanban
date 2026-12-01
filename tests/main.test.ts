@@ -77,6 +77,20 @@ describe("onload", () => {
     expect(plugin.settings.enterNewline).toBe(false);
     expect(plugin.settings.prependCards).toBe(false);
   });
+
+  test("data.json from before the mobile Enter setting loads with it off", async () => {
+    const { plugin } = await makePlugin();
+    ((plugin as any).loadData as ReturnType<typeof vi.fn>).mockResolvedValue({
+      showCheckboxes: false,
+      enterNewline: true,
+      prependCards: false,
+      showArchive: true,
+    });
+    await plugin.loadSettings();
+    expect(plugin.settings.mobileEnterNewline).toBe(false);
+    expect(plugin.settings.enterNewline).toBe(true);
+    expect(plugin.settings.showArchive).toBe(true);
+  });
 });
 
 describe("checkIsKanban", () => {

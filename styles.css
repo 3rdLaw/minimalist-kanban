@@ -238,6 +238,73 @@
   background: var(--background-primary);
 }
 
+/* Submit button: shown whenever Enter adds a new line instead of submitting
+   (see enterKey.ts). 28px drawn, 48px to touch: the ::after extends the hit
+   area 10px each way without changing the layout. */
+
+.kb-input-wrap {
+  position: relative;
+}
+
+/* Block, so the wrapper is exactly the box's height (an inline textarea
+   leaves a descender gap below it) and the button can align to its bottom. */
+.kb-input-wrap .kb-add-item-input {
+  display: block;
+}
+
+.kb-add-item-input.has-submit {
+  padding-right: 42px;
+}
+
+/* `.kb-board button.` for specificity: Obsidian styles every button through
+   `button`, `button:not(.clickable-icon)` (background) and, on tablets,
+   `.is-tablet button:not(.clickable-icon)` (20px side padding, which made it
+   40px wide). This matches the last one and wins by coming later. */
+.kb-board button.kb-submit-btn {
+  --text-color: var(--text-on-accent);
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.kb-board button.kb-submit-btn:hover {
+  background-color: var(--interactive-accent-hover);
+}
+
+.kb-board button.kb-submit-btn::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
+.kb-board button.kb-submit-btn.is-empty {
+  opacity: 0.4;
+}
+
+/* Bottom-aligned, so it stays beside the last line as the box grows. */
+.kb-board .kb-input-wrap button.kb-submit-btn {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+}
+
+.kb-board .kb-item button.kb-submit-btn {
+  align-self: flex-end;
+}
+
 /* Add lane button */
 
 .kb-add-lane {

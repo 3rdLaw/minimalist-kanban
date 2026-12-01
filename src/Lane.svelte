@@ -2,7 +2,8 @@
   import Item from "./Item.svelte";
   import { getSortable } from "./sortable";
   const Sortable = getSortable();
-  import { Menu } from "obsidian";
+  import { Menu, Platform } from "obsidian";
+  import { enterAddsNewline, isSubmitKey } from "./enterKey";
   import { onMount, tick } from "svelte";
   import { LinkSuggest } from "./LinkSuggest";
 
@@ -39,6 +40,11 @@
   let addCardInput;
   let linkSuggest;
   let laneMenu;
+  /** Whether the add-card box has focus: the submit button shows only then. */
+  let addFocused = false;
+
+  // When Enter adds a new line it cannot submit, so a button must.
+  $: enterNewline = enterAddsNewline(settings, Platform.isMobile);
 
   onMount(() => {
     sortableInstance = new Sortable(itemsEl, {
@@ -88,7 +94,7 @@
   function startEditTitle() {
     titleDraft = lane.title;
     editingTitle = true;
-    setTimeout(() => titleInput?.focus(), 0);
+    window.setTimeout(() => titleInput?.focus(), 0);
   }
 
   function finishEditTitle() {
@@ -166,14 +172,16 @@
     if (e.isComposing) return;
     if (linkSuggest?.handleKeydown(e)) return;
 
-    const isSubmit = settings.enterNewline
-      ? e.key === "Enter" && e.shiftKey
-      : e.key === "Enter" && !e.shiftKey;
-
-    if (isSubmit) {
+    if (isSubmitKey(e, enterNewline)) {
       e.preventDefault();
       submitNewItem();
     }
+  }
+
+  // The submit button must not take focus: on a phone that would close the
+  // keyboard, and the box should stay ready for the next card, as after Enter.
+  function keepFocus(e) {
+    e.preventDefault();
   }
 
   function handleItemEdit(detail) {
@@ -227,14 +235,32 @@
   </div>
 
   <div class="kb-lane-footer">
-    <textarea
-      bind:this={addCardInput}
-      bind:value={newItemTitle}
-      on:keydown={handleAddKeydown}
-      placeholder="+ Add a card"
-      data-draft-label="New card in {lane.title}"
-      class="kb-add-item-input"
-      rows="1"
-    ></textarea>
+    <div class="kb-input-wrap">
+      <textarea
+        bind:this={addCardInput}
+        bind:value={newItemTitle}
+        on:keydown={handleAddKeydown}
+        on:focus={() => (addFocused = true)}
+        on:blur={() => (addFocused = false)}
+        placeholder="+ Add a card"
+        data-draft-label="New card in {lane.title}"
+        class="kb-add-item-input"
+        class:has-submit={enterNewline && addFocused}
+        enterkeyhint={enterNewline ? "enter" : "send"}
+        rows="1"
+      ></textarea>
+      {#if enterNewline && addFocused}
+        <button
+          class="kb-submit-btn"
+          class:is-empty={!newItemTitle.trim()}
+          on:pointerdown={keepFocus}
+          on:mousedown={keepFocus}
+          on:click={submitNewItem}
+          aria-label="Add card"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </button>
+      {/if}
+    </div>
   </div>
 </div>

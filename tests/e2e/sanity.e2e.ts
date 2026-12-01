@@ -428,6 +428,7 @@ function resetPluginSettings(): void {
     const p = (app as unknown as AppInternals).plugins.plugins["minimalist-kanban"];
     Object.assign(p.settings, {
       showCheckboxes: false, showArchive: false, enterNewline: false, prependCards: false,
+      mobileEnterNewline: false,
     });
     void p.saveSettings();
   });
@@ -1275,6 +1276,92 @@ test("mobile mode: lanes do not extend past board bottom", () => {
     cli("plugin:reload id=minimalist-kanban");
     showInHostLeaf(TEST_PATH);
     waitForDom(".kb-lane", "3", 8000);
+  }
+});
+
+// ── Mobile Enter setting ────────────────────────────────
+
+/** The add-card box of lane `laneTitle`: its submit button, key hint and focus. */
+function addBoxState(laneTitle: string) {
+  return evalFn((title: string) => {
+    const lane = [...document.querySelectorAll(".kb-lane")].find(
+      (l) => l.querySelector(".kb-lane-title")?.textContent === title
+    );
+    const box = lane?.querySelector<HTMLTextAreaElement>(".kb-add-item-input");
+    if (!box) throw new Error(`no add-card box in lane ${title}`);
+    return {
+      button: !!lane?.querySelector(".kb-submit-btn"),
+      hint: box.getAttribute("enterkeyhint"),
+      focused: document.activeElement === box,
+      value: box.value,
+    };
+  }, laneTitle);
+}
+
+test("mobile Enter setting: Enter adds a line on mobile only, and the check button submits", () => {
+  createBoard();
+  const restore = setPluginSetting("mobileEnterNewline", true);
+  try {
+    // Desktop: the mobile setting does nothing. Enter submits, no button.
+    waitForDom(".kb-lane", "3", 8000);
+    evalFn(() => document.querySelectorAll<HTMLTextAreaElement>(".kb-add-item-input")[2].focus());
+    const desktop = addBoxState("Done");
+    assert.deepEqual([desktop.button, desktop.hint], [false, "send"], JSON.stringify(desktop));
+
+    setMobile(true);
+    try {
+      cli("plugin:reload id=minimalist-kanban");
+      showInHostLeaf(TEST_PATH);
+      waitForDom(".kb-lane", "3", 8000);
+
+      evalFn(() => document.querySelectorAll<HTMLTextAreaElement>(".kb-add-item-input")[2].focus());
+      const focused = waitUntil(() => addBoxState("Done"), (st) => st.button, 3000);
+      assert.equal(focused.hint, "enter", "the keyboard's Enter key should be labelled as a new line");
+
+      // Enter no longer submits. (A synthetic keydown cannot insert the line
+      // itself; what matters is that the plugin does not take it as submit.)
+      const enter = evalFn(() => {
+        const box = document.querySelectorAll<HTMLTextAreaElement>(".kb-add-item-input")[2];
+        box.value = "line one";
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        return box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+      assert.equal(enter, true, "Enter was prevented, so it was taken as submit");
+      assert.equal(addBoxState("Done").value, "line one", "Enter submitted the card");
+
+      // The button: its press must not take focus; its click submits.
+      const press = evalFn(() => {
+        const box = document.querySelectorAll<HTMLTextAreaElement>(".kb-add-item-input")[2];
+        box.value = "line one\nline two";
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        const btn = box.parentElement?.querySelector<HTMLButtonElement>(".kb-submit-btn");
+        if (!btn) throw new Error("no submit button");
+        const r = btn.getBoundingClientRect();
+        const at = { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+        const pointer = btn.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "touch" }));
+        const mouse = btn.dispatchEvent(new MouseEvent("mousedown", at));
+        btn.click();
+        return { pointer, mouse, width: Math.round(r.width), height: Math.round(r.height) };
+      });
+      assert.deepEqual([press.pointer, press.mouse], [false, false], "the button's press would move focus");
+      // Drawn at 28px (its ::after extends the touch target to 48px). Obsidian's
+      // own button rules (on a tablet, 20px side padding) must not win.
+      assert.deepEqual([press.width, press.height], [28, 28], "submit button size");
+
+      waitFor('dev:dom selector=".kb-item-title" text all', (o) => o.includes("line two"), 5000);
+      const after = addBoxState("Done");
+      assert.equal(after.value, "", "the box was not cleared for the next card");
+      assert.ok(after.focused && after.button, `the box lost focus or its button: ${JSON.stringify(after)}`);
+      const saved = waitForFile((c) => c.includes("- [ ] line one\n  line two"), 8000);
+      assert.equal((saved.match(/line one/g) || []).length, 1, `card duplicated or split:\n${saved}`);
+    } finally {
+      setMobile(false);
+      cli("plugin:reload id=minimalist-kanban");
+      showInHostLeaf(TEST_PATH);
+      waitForDom(".kb-lane", "3", 8000);
+    }
+  } finally {
+    restore();
   }
 });
 

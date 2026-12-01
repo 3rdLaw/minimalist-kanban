@@ -32,8 +32,17 @@ A throwaway Obsidian the suite starts and stops itself
   official release assets from GitHub into
   `~/.cache/obsidian-e2e/obsidian-cache` on first use of a version, roughly
   330MB per version (app plus installer). Beta builds need an Insiders
-  account, so they cannot be used: `minAppVersion` 1.1.13 is one; the earliest
-  public release at or after it is 1.1.15.
+  account, so they cannot be used (1.1.13, the old `minAppVersion`, was one).
+- **App and installer are separate**: the app (`obsidian.asar`, what
+  `minAppVersion` gates) and the installer (Electron, so the Chromium engine)
+  are picked independently, but Obsidian loads the **newer** of the app it is
+  given and the one bundled in the installer. An old app with a newer
+  installer therefore runs the installer's app, while the description line
+  still names the old one (measured: app 1.2.8 with installer 1.15.1 ran
+  1.15.1). To test app X, use an installer no newer than X; to test it on an
+  older engine, use an older installer (down to the app's
+  `minInstallerVersion`). `require('electron').ipcRenderer.sendSync('version')`
+  in the page reports the app actually loaded.
 - **Isolation**: its own `--user-data-dir` (single-instance lock,
   localStorage, vault registry) and its own `XDG_RUNTIME_DIR`, on a copy of
   the vault in `/tmp` with the plugin installed from **this checkout's**
@@ -270,7 +279,7 @@ yes, it is not a wait.
 
 The plugin's settings persist to `data.json`, which is **not** tracked in git —
 so whatever the last run left there silently decided how the next run behaved.
-`resetPluginSettings()` pins all four at suite start, and `setPluginSetting()`
+`resetPluginSettings()` pins all of them at suite start, and `setPluginSetting()`
 now restores the value it actually found rather than assuming `!value` (which
 flipped an already-true setting to false, permanently, for that machine).
 
