@@ -239,6 +239,7 @@
       data-draft-original={item.title}
       data-draft-label="Card"
       class="kb-item-edit"
+      dir="auto"
       enterkeyhint={enterNewline ? "enter" : "done"}
       rows="1"
     ></textarea>
@@ -257,7 +258,9 @@
   {:else}
     <!-- svelte-ignore a11y-click-events-have-key-events -->
     <!-- svelte-ignore a11y-no-static-element-interactions -->
-    <span class="kb-item-title" bind:this={titleEl} on:click={handleTitleClick}></span>
+    <!-- dir="auto": the renderer marks each paragraph dir="auto", and the
+         paragraphs are unwrapped, so right-to-left text needs it here. -->
+    <span class="kb-item-title" dir="auto" bind:this={titleEl} on:click={handleTitleClick}></span>
   {/if}
   <button
     class="kb-menu-btn"

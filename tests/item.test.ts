@@ -46,6 +46,11 @@ describe("Item", () => {
     );
   });
 
+  test("takes the title's direction from its text", () => {
+    const { container } = renderItem({ title: "שלום עולם" });
+    expect(container.querySelector(".kb-item-title")!.getAttribute("dir")).toBe("auto");
+  });
+
   test("renders multi-line title with whitespace preserved", async () => {
     const { container } = renderItem({ title: "Line 1\nLine 2" });
     await tick();

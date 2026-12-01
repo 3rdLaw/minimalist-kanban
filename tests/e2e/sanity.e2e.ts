@@ -1350,7 +1350,17 @@ function layoutCards() {
         spare: first && last ? box.height - (last.bottom - first.top) : 0,
         copyInFlow: copy ? getComputedStyle(copy).position !== "absolute" && getComputedStyle(copy).display !== "none" : false,
         direction: cs.direction,
-        align: cs.textAlign,
+        // Where the text sits in the title: flush left, flush right, or both.
+        textLeft: (() => {
+          const range = document.createRange();
+          range.selectNodeContents(title);
+          return Math.round(range.getBoundingClientRect().left - box.left);
+        })(),
+        textRight: (() => {
+          const range = document.createRange();
+          range.selectNodeContents(title);
+          return Math.round(box.right - range.getBoundingClientRect().right);
+        })(),
       };
     })
   );
@@ -1377,6 +1387,22 @@ test("layout: cards with block Markdown have no blank lines or outer margins", (
   const plain = card("Plain first");
   assert.equal(plain.blocks, 0, msg);
   assert.ok(Math.abs(plain.height - (3 * plain.lineHeight + 2)) <= 1, `plain card height: ${msg}`);
+});
+
+test("layout: right-to-left cards are right-aligned", () => {
+  setupLayoutBoard();
+  const cards = layoutCards();
+  const msg = JSON.stringify(cards);
+  for (const start of ["مرحبا", "שלום"]) {
+    const c = cards.find((x) => x.text.startsWith(start));
+    assert.ok(c, `no card "${start}": ${msg}`);
+    assert.equal(c.direction, "rtl", `"${start}": ${msg}`);
+    assert.ok(c.textRight <= 1 && c.textLeft > 20, `"${start}" is not flush right: ${msg}`);
+  }
+  for (const start of ["short", "Nested list"]) {
+    const c = cards.find((x) => x.text.startsWith(start));
+    assert.ok(c && c.direction === "ltr" && c.textLeft <= 1, `"${start}" is not left to right: ${msg}`);
+  }
 });
 
 // ── Mobile: lanes stay within viewport ──────────────────
