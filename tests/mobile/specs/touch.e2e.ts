@@ -26,6 +26,7 @@ import {
   tagBoard,
   tagFocused,
   tap,
+  scrolledAncestors,
   sortableState,
   touch,
   waitForCard,
@@ -120,54 +121,54 @@ describe("Touch: drag and scroll on Android", function () {
     await dismissKeyboard().catch(() => {});
   });
 
-  it("scrolls a list with a swipe that starts on a card, and the next long-press drag still works", async function () {
+  // MOBILE.md suspected that a touch on a card that turns into a scroll ends
+  // in pointercancel and leaves SortableJS's drag mark set. On Android,
+  // SortableJS does not use native drag and drop (it detects Chrome for
+  // Android), so it listens for pointercancel and ends the gesture there.
+  it("scrolls a list with a swipe that starts on a card, moving nothing and leaving SortableJS idle", async function () {
     await openBoard(LONG, 3);
     const s0 = await scrolls();
     const before = await laneMap();
-
     await recordEvents();
     const c = await cardCenter("Card 08");
     await swipe(c, { x: c.x, y: c.y - 300 });
     const s1 = await scrolls();
     const events = await eventCounts();
     const state = await sortableState();
+    const ua = await browser.execute(() => navigator.userAgent);
     console.log("vertical swipe events:", JSON.stringify(events));
-    console.log(`POINTERCANCEL on a scroll swipe that starts on a card: ${events.pointercancel ?? 0}`);
-    console.log("SortableJS state after the swipe:", JSON.stringify(state));
+    console.log(`POINTERCANCEL on a scroll swipe that starts on a card: ${events.pointercancel ?? 0}; SortableJS state after it: ${JSON.stringify(state)}; UA: ${ua}`);
     assert.ok(s1.lanes[0] > s0.lanes[0] + 50, `Backlog did not scroll: ${s0.lanes[0]} -> ${s1.lanes[0]}`);
     assert.deepEqual(await laneMap(), before, "the scroll gesture moved a card");
     assert.equal(await sortableLeftovers(), 0, "the scroll gesture left SortableJS drag classes");
+    assert.deepEqual(state, { dragged: null, active: false }, `SortableJS still thinks a drag is under way (pointercancel=${events.pointercancel ?? 0})`);
+  });
 
-    // The first long-press drag after that scroll.
+  // A list with more cards than fit on screen scrolls vertically, so the
+  // browser may take the drag for a scroll of that list.
+  it("long-press drags a card out of a list long enough to scroll", async function () {
+    await openBoard(LONG, 3);
     const card = await visibleCard(0);
     await recordEvents();
     await longPressDrag(card.at, await dropPoint(1));
-    const dragEvents = await eventCounts();
+    const events = await eventCounts();
     const moved = await browser
       .waitUntil(async () => (await laneMap())["Doing"]?.includes(card.title), { timeout: 4000, interval: 100 })
       .catch(() => false);
-    if (!moved) await screenshot("first-drag-after-scroll");
-    await knownBug("a scroll swipe leaves SortableJS's drag mark set, and the next drag is ignored", async () => {
+    const sc = await scrolls();
+    if (!moved) await screenshot("drag-from-scrollable-list");
+    console.log("drag from a scrollable list:", JSON.stringify({ card, moved, events, scrolls: sc, state: await sortableState() }));
+    // Measured: the page gets contextmenu (the long press), then the WebView
+    // cancels the pointer (pointercancel) as soon as the finger moves, so
+    // SortableJS never sees the drag. The same gesture from a list that does
+    // not overflow works (see "moves a card to another lane" and the
+    // auto-scroll test, which drags from Doing on this same board).
+    await knownBug("a card in a list long enough to scroll cannot be long-press dragged", async () => {
       assert.ok(
-        state.dragged === null && !state.active && moved,
-        `after a scroll swipe on a card (pointercancel=${events.pointercancel ?? 0}, pointerup=${events.pointerup ?? 0}) ` +
-          `SortableJS still marked ${JSON.stringify(state.dragged)} as dragged; the next long-press drag of ` +
-          `"${card.title}" ${moved ? "worked" : "did nothing"} (events ${JSON.stringify(dragEvents)})`,
+        moved,
+        `"${card.title}" was not moved to Doing (events ${JSON.stringify(events)}, Backlog scrollTop ${sc.lanes[0]})`,
       );
     });
-
-    // Control: once a tap has ended the stale state, the same drag works, so
-    // what failed above was the leftover state, not the gesture.
-    if (!moved) {
-      await tap(await neutralSpot());
-      assert.deepEqual(await sortableState(), { dragged: null, active: false }, "a tap did not clear SortableJS's state");
-      const again = await visibleCard(0);
-      await longPressDrag(again.at, await dropPoint(1));
-      await browser.waitUntil(async () => (await laneMap())["Doing"]?.includes(again.title), {
-        timeout: 5000,
-        timeoutMsg: `"${again.title}" did not move even after a tap cleared the drag state`,
-      });
-    }
   });
 
   it("scrolls the board sideways with a swipe that starts on a card, without opening a sidebar or moving a card", async function () {
@@ -190,6 +191,9 @@ describe("Touch: drag and scroll on Android", function () {
     await openBoard(LONG, 3);
     await tap(await inLane(1, ".kb-add-item-input"));
     await keyboardUp();
+    // Focusing a box in the half-visible second list must not scroll
+    // anything outside the board (the board itself may scroll to show it).
+    assert.deepEqual(await scrolledAncestors(), [], "focusing the add-card box scrolled an ancestor of the board");
     await browser.keys("half typed");
     await tagFocused();
     assert.equal((await draftState()).value, "half typed");
@@ -201,6 +205,7 @@ describe("Touch: drag and scroll on Android", function () {
     console.log("swipe events with the keyboard up:", JSON.stringify(events));
     const state = await sortableState();
     console.log("SortableJS state after the swipe:", JSON.stringify(state));
+    assert.deepEqual(state, { dragged: null, active: false }, "the swipe left SortableJS mid-drag");
     await externalEdit(LONG, "- Shipped one", "- Shipped one\n- remote card");
     await waitForCard("remote card");
     const after = await draftState();
@@ -235,7 +240,7 @@ describe("Touch: drag and scroll on Android", function () {
       assert.deepEqual(saved.match(/^## .*/gm), ["## In Progress", "## To Do", "## Done"]);
       assert.equal(await sortableLeftovers(), 0, "SortableJS drag classes left behind");
       await tagBoard();
-      await externalEdit(BOARD, "- Write tests", "- Write tests\n- remote card");
+      await externalEdit(BOARD, "## Done", "## Done\n- remote card");
       await waitForCard("remote card");
       assert.ok(await boardTagged(), "external write after the list drag remounted the board");
     });

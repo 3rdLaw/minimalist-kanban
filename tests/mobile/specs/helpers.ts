@@ -39,7 +39,7 @@ export interface Geometry {
   boardScroll: { left: number; top: number };
   lanes: Rect[];
   active: { className: string; rect: Rect } | null;
-  /** Ancestors of .kb-view that are scrolled (should always be empty). */
+  /** Ancestors of .kb-view scrolled either way (should always be empty). */
   scrolledAncestors: string[];
 }
 
@@ -53,7 +53,9 @@ export function geometry(): Promise<Geometry> {
     const active = document.activeElement;
     const scrolledAncestors: string[] = [];
     for (let el = board.closest(".kb-view"); el; el = el.parentElement) {
-      if (el.scrollTop !== 0) scrolledAncestors.push(`${el.className}: ${el.scrollTop}`);
+      if (el.scrollTop !== 0 || el.scrollLeft !== 0) {
+        scrolledAncestors.push(`${el.className}: top ${el.scrollTop}, left ${el.scrollLeft}`);
+      }
     }
     return {
       keyboardHeight: parseFloat(
@@ -192,9 +194,18 @@ export function inLane(lane: number, selector: string): Promise<Pt> {
       const el = l?.querySelector(sel);
       if (!el) throw new Error(`no ${sel} in lane ${i}`);
       const r = el.getBoundingClientRect();
-      const left = Math.max(r.left, 0) + 10;
-      const right = Math.min(r.right, window.innerWidth) - 10;
-      if (right <= left) throw new Error(`${sel} in lane ${i} is off screen`);
+      const m = Math.min(10, r.width / 4);
+      const left = Math.max(r.left, 0) + m;
+      const right = Math.min(r.right, window.innerWidth) - m;
+      if (right <= left) {
+        const anc: string[] = [];
+        for (let a = l.parentElement; a; a = a.parentElement) {
+          if (a.scrollLeft || a.scrollTop) anc.push(`${a.className}: ${a.scrollLeft},${a.scrollTop}`);
+        }
+        throw new Error(
+          `${sel} in lane ${i} is off screen: x ${r.left}..${r.right} of ${window.innerWidth}; scrolled: ${anc.join("; ")}`,
+        );
+      }
       return { x: Math.min(Math.max(r.left + r.width / 2, left), right), y: r.top + r.height / 2 };
     },
     lane,
@@ -473,6 +484,9 @@ export const QUARANTINE = process.env.MOBILE_QUARANTINE === "1";
  *                      also blocks Board.svelte's focusin scrollTop reset.
  *   no-phone-padding   drops `.is-phone .kb-board`'s bottom padding for the
  *                      floating navigation bar.
+ *   no-absolute        drops the board's absolute positioning inside the view
+ *                      (the fix for the keyboard resize, docs/MOBILE.md) for
+ *                      the desktop rule, `height: 100%`.
  */
 export async function applyMutation(): Promise<string | null> {
   const m = process.env.MOBILE_MUTATION;
@@ -480,6 +494,7 @@ export async function applyMutation(): Promise<string | null> {
   const css: Record<string, string> = {
     "overflow-hidden": ".is-mobile .kb-view { overflow: hidden !important; }",
     "no-phone-padding": ".is-phone .kb-board { padding-bottom: 16px !important; }",
+    "no-absolute": ".is-mobile .kb-board { position: static !important; height: 100% !important; }",
   };
   if (!css[m]) throw new Error(`unknown MOBILE_MUTATION ${m}`);
   await browser.execute(
@@ -562,5 +577,46 @@ export async function tapDevice(p: Pt): Promise<void> {
       },
     ]);
     await browser.releaseActions();
+  });
+}
+
+/**
+ * Taps Gboard's own keys. UiAutomator2 cannot see Gboard's keys (its page
+ * source holds only Obsidian's window), so they are located by position: the
+ * stock QWERTY layout of the API 36 image's Gboard, as fractions of the
+ * keyboard's size, measured from a screenshot. Another keyboard, layout or
+ * Gboard version breaks this; see the quarantine note on the test.
+ */
+export async function gboard(keys: string, keyboardHeightCss: number): Promise<void> {
+  const { width, height } = await inNative(() => browser.getWindowSize());
+  const dpr = await browser.execute(() => window.devicePixelRatio);
+  const kbH = keyboardHeightCss * dpr;
+  const top = height - kbH;
+  const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+  const rowY = [0.224, 0.4, 0.575, 0.751].map((f) => top + f * kbH);
+  for (const k of keys) {
+    let at: Pt;
+    if (k === "\n") at = { x: 0.92 * width, y: rowY[3] };
+    else if (k === " ") at = { x: 0.55 * width, y: rowY[3] };
+    else {
+      const r = rows.findIndex((row) => row.includes(k));
+      if (r < 0) throw new Error(`no Gboard key for ${JSON.stringify(k)}`);
+      const i = rows[r].indexOf(k);
+      at = { x: ((i + [0.5, 1, 2][r]) / 10) * width, y: rowY[r] };
+    }
+    await tapDevice(at);
+  }
+}
+
+
+/** Ancestors of the board (above .kb-view) scrolled either way. */
+export function scrolledAncestors(): Promise<string[]> {
+  return browser.execute(() => {
+    const out: string[] = [];
+    const view = document.querySelector(".kb-test-leaf .kb-view");
+    for (let el = view; el; el = el.parentElement) {
+      if (el.scrollTop || el.scrollLeft) out.push(`${el.className}: top ${el.scrollTop}, left ${el.scrollLeft}`);
+    }
+    return out;
   });
 }

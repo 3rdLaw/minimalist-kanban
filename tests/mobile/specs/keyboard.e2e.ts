@@ -22,10 +22,7 @@ import {
   tap,
   waitForCard,
   waitForFile,
-  QUARANTINE,
   applyMutation,
-  inNative,
-  tapDevice,
   type Pt,
   type Rect,
 } from "./helpers";
@@ -86,34 +83,6 @@ async function openCardMenu(title: string): Promise<void> {
 async function tapMenuItem(title: string): Promise<void> {
   const at = await waitFor(() => byText(".menu-item-title", title), `no menu item "${title}"`);
   await tap(at);
-}
-
-/**
- * Taps Gboard's own keys. UiAutomator2 cannot see Gboard's keys (its page
- * source holds only Obsidian's window), so they are located by position: the
- * stock QWERTY layout of the API 36 image's Gboard, as fractions of the
- * keyboard's size, measured from a screenshot. Another keyboard, layout or
- * Gboard version breaks this; see the quarantine note on the test.
- */
-async function gboard(keys: string, keyboardHeightCss: number): Promise<void> {
-  const { width, height } = await inNative(() => browser.getWindowSize());
-  const dpr = await browser.execute(() => window.devicePixelRatio);
-  const kbH = keyboardHeightCss * dpr;
-  const top = height - kbH;
-  const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-  const rowY = [0.224, 0.4, 0.575, 0.751].map((f) => top + f * kbH);
-  for (const k of keys) {
-    let at: Pt;
-    if (k === "\n") at = { x: 0.92 * width, y: rowY[3] };
-    else if (k === " ") at = { x: 0.55 * width, y: rowY[3] };
-    else {
-      const r = rows.findIndex((row) => row.includes(k));
-      if (r < 0) throw new Error(`no Gboard key for ${JSON.stringify(k)}`);
-      const i = rows[r].indexOf(k);
-      at = { x: ((i + [0.5, 1, 2][r]) / 10) * width, y: rowY[r] };
-    }
-    await tapDevice(at);
-  }
 }
 
 describe("Keyboard, menus and notices on Android", function () {
@@ -195,6 +164,11 @@ describe("Keyboard, menus and notices on Android", function () {
       new MutationObserver(() =>
         log(`keyboard ${getComputedStyle(document.documentElement).getPropertyValue("--keyboard-height")}`),
       ).observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+      // Obsidian shrinks the view some time after it sets --keyboard-height.
+      const board = document.querySelector(".kb-test-leaf .kb-board")!;
+      new ResizeObserver(() => {
+        if (t0.v) log(`board height ${Math.round(board.getBoundingClientRect().height)}`);
+      }).observe(board);
     });
     await tap(target.at);
     const up = await keyboardUp();
@@ -230,13 +204,21 @@ describe("Keyboard, menus and notices on Android", function () {
     // Item.svelte scrolls the card into view on fixed 500ms and 1000ms timers.
     // Here Obsidian finishes shrinking the view for the keyboard later than
     // that, so both calls find the card still visible and do nothing.
-    await knownBug("fixed-delay scrollIntoView loses the race with a slow keyboard resize", async () => {
+    // So whether the card ends up visible depends on when the view finished
+    // shrinking relative to those timers (measured from the focus): the
+    // board's last resize is the deciding moment.
+    const at = (word: string) => timeline.filter((l) => l.includes(word)).map((l) => parseInt(l, 10));
+    const focusAt = at("focusin")[0] ?? 0;
+    const settled = Math.max(...at("board height")) - focusAt;
+    const visible = async () =>
       assert.ok(
         edit.bottom <= visibleBottom + 1,
         `edit box bottom ${Math.round(edit.bottom)} is under the keyboard top ${Math.round(visibleBottom)}; ` +
-          `timeline: ${timeline.join(" | ")}`,
+          `the board finished shrinking ${settled}ms after the focus; timeline: ${timeline.join(" | ")}`,
       );
-    });
+    console.log(`board finished shrinking ${settled}ms after the focus`);
+    if (settled > 1000) await knownBug("fixed-delay scrollIntoView loses the race with a view resize slower than 1s", visible);
+    else await visible();
   });
 
   // A vault write stands in for an Obsidian Sync pull (this is not Sync).
@@ -407,31 +389,4 @@ describe("Keyboard, menus and notices on Android", function () {
     );
     assert.deepEqual(m.covered, [], "the add-card box is covered");
   });
-
-  // Quarantined: Gboard's keys are tapped by position (see gboard()), which
-  // holds only for this emulator image's Gboard. Run with MOBILE_QUARANTINE=1.
-  (QUARANTINE ? it : it.skip)(
-    "[quarantined] adds a card with Gboard's own Enter key while the word is still being composed",
-    async function () {
-      await open(BOARD);
-      await tap(await inLane(0, ".kb-add-item-input"));
-      const g = await keyboardUp();
-      await gboard("milk", g.keyboardHeight);
-      await browser.waitUntil(async () => /^milk$/i.test((await draftState()).value ?? ""), {
-        timeout: 5000,
-        timeoutMsg: "Gboard typing did not reach the add-card box",
-      });
-      await screenshot("gboard-typed");
-      await gboard("\n", g.keyboardHeight);
-      const saved = await waitForFile(BOARD, (t) => section(t, "To Do").some((c) => /^milk$/i.test(c)), "Gboard Enter did not add the card");
-      // A composing word cleared by the submit must not come back.
-      await browser.pause(1000); // proving a non-event: nothing to poll for
-      const state = await draftState();
-      await screenshot("gboard-after-enter");
-      console.log("gboard:", JSON.stringify({ state, toDo: section(saved, "To Do") }));
-      assert.equal(state.value, "", "the add-card box is not empty after Enter");
-      assert.ok(await browser.isKeyboardShown(), "keyboard closed after Enter");
-      assert.deepEqual(section(saved, "To Do").length, 3, "Enter added more or fewer than one card");
-    },
-  );
 });
