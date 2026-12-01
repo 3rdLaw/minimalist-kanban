@@ -165,14 +165,16 @@ export function parseBoard(markdown: string): Board {
 
     // A bare "- [ ]" with no text can't be a card — preserve as text
     // (otherwise the regex below would make a card titled "[ ]")
-    if (structural && /^[-*]\s+\[[ xX]\]\s*$/.test(trimmed)) {
+    if (structural && /^[-*]\s+\[[^[\]]\]\s*$/.test(trimmed)) {
       currentItem = null;
       pushExtra(line);
       continue;
     }
 
-    // List item: "- text", "- [ ] text", "- [x] text"
-    const match = structural ? trimmed.match(/^[-*]\s+(?:\[([ xX])\]\s+)?(.+)/) : null;
+    // List item: "- text", "- [ ] text", "- [x] text", or any other
+    // one-character task status ("- [-] text"), which Obsidian and the Tasks
+    // plugin treat as a custom status.
+    const match = structural ? trimmed.match(/^[-*]\s+(?:\[([^[\]])\]\s+)?(.+)/) : null;
     if (match) {
       // Items before the first lane heading have no home — preserve as text
       if (!inArchive && !currentLane) {
@@ -182,6 +184,9 @@ export function parseBoard(markdown: string): Board {
       }
       const checked = match[1] === "x" || match[1] === "X";
       const newItem: Item = { id: generateId(), title: match[2], checked };
+      if (match[1] !== undefined && match[1] !== " " && match[1] !== "x") {
+        newItem.status = match[1];
+      }
       if (inArchive) archive.push(newItem);
       else currentLane!.items.push(newItem);
       currentItem = newItem;
@@ -219,8 +224,17 @@ export function parseBoard(markdown: string): Board {
   return { lanes, archive, frontmatter, preamble, archiveExtra };
 }
 
+/**
+ * Checks or unchecks a card. A status the board does not show (`X`, `-`, ...)
+ * is replaced: checking writes `x`, unchecking a space.
+ */
+export function setChecked(item: Item, checked: boolean) {
+  item.checked = checked;
+  delete item.status;
+}
+
 function serializeItem(lines: string[], item: Item) {
-  const prefix = `- [${item.checked ? "x" : " "}] `;
+  const prefix = `- [${item.status ?? (item.checked ? "x" : " ")}] `;
   const titleLines = item.title.split("\n");
   lines.push(prefix + titleLines[0]);
   for (let i = 1; i < titleLines.length; i++) {

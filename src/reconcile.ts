@@ -31,7 +31,10 @@ export function reconcileIds(current: Board, next: Board): boolean {
 function adoptItemIds(current: Item[], next: Item[], extra: ExtraBlock[] | undefined) {
   if (current.length !== next.length) return;
   const same = current.every(
-    (item, i) => item.title === next[i].title && item.checked === next[i].checked
+    (item, i) =>
+      item.title === next[i].title &&
+      item.checked === next[i].checked &&
+      item.status === next[i].status
   );
   if (!same) return;
 

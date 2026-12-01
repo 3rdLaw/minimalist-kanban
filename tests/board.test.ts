@@ -97,6 +97,26 @@ describe("Board rendering", () => {
   });
 });
 
+// ── Task statuses ────────────────────────────────────────
+
+describe("Board task statuses", () => {
+  test("a card with a custom status shows unchecked, and checking it writes x", async () => {
+    const { container, onChange } = renderBoard(
+      {
+        lanes: [
+          { id: "lane-1", title: "To Do", items: [{ id: "i1", title: "Dropped", checked: false, status: "-" }] },
+        ],
+      },
+      { showCheckboxes: true }
+    );
+    const checkbox = container.querySelector<HTMLInputElement>(".kb-item-checkbox")!;
+    expect(checkbox.checked).toBe(false);
+    await fireEvent.change(checkbox);
+    const saved = onChange.mock.calls[0][0] as BoardType;
+    expect(saved.lanes[0].items[0]).toEqual({ id: "i1", title: "Dropped", checked: true });
+  });
+});
+
 // ── Lane management ──────────────────────────────────────
 
 describe("Board lane management", () => {

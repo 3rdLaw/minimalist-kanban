@@ -1,6 +1,14 @@
 import { describe, test, expect } from "vitest";
-import { parseBoard, serializeBoard } from "../src/parser";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseBoard, serializeBoard, setChecked } from "../src/parser";
 import type { Board } from "../src/types";
+
+const FM = ["---", "kanban-plugin: board", "---", ""];
+
+function doc(...body: string[]): string {
+  return [...FM, ...body, ""].join("\n");
+}
 
 // ── parseBoard ───────────────────────────────────────────
 
@@ -613,5 +621,65 @@ describe("content preservation", () => {
     const out = serializeBoard(board);
     expect(out).toContain("a note about the archive");
     expect(serializeBoard(parseBoard(out))).toBe(out);
+  });
+});
+
+// ── Task statuses ────────────────────────────────────────
+
+describe("task statuses", () => {
+  const fixture = (name: string) =>
+    readFileSync(join(__dirname, "fixtures", name), "utf8");
+
+  test("a custom status is kept byte-for-byte and stays out of the card text", () => {
+    const md = doc("## Col", "- [-] cancelled", "- [/] in progress", "- [>] deferred");
+    const board = parseBoard(md);
+    expect(board.lanes[0].items.map((i) => i.title)).toEqual([
+      "cancelled",
+      "in progress",
+      "deferred",
+    ]);
+    // Shown unchecked: only x and X mean done.
+    expect(board.lanes[0].items.every((i) => !i.checked)).toBe(true);
+    expect(serializeBoard(board)).toBe(md);
+  });
+
+  test("[X] is kept as written and counts as checked", () => {
+    const md = doc("## Col", "- [X] capital", "- [x] lower");
+    const board = parseBoard(md);
+    expect(board.lanes[0].items.map((i) => i.checked)).toEqual([true, true]);
+    expect(serializeBoard(board)).toBe(md);
+  });
+
+  test("toggling a card with a custom status writes x, and toggling back a space", () => {
+    const board = parseBoard(doc("## Col", "- [-] cancelled", "- [X] capital"));
+    const [cancelled, capital] = board.lanes[0].items;
+    setChecked(cancelled, true);
+    setChecked(capital, false);
+    expect(serializeBoard(board)).toBe(doc("## Col", "- [x] cancelled", "- [ ] capital"));
+    setChecked(cancelled, false);
+    expect(serializeBoard(board)).toContain("- [ ] cancelled");
+  });
+
+  test("a bare custom status with no text is not a card", () => {
+    const md = doc("## Col", "- [-]", "- [ ] real");
+    const board = parseBoard(md);
+    expect(board.lanes[0].items.map((i) => i.title)).toEqual(["real"]);
+    expect(serializeBoard(board)).toBe(md);
+  });
+
+  test("brackets that are not a one-character status stay card text", () => {
+    const board = parseBoard(doc("## Col", "- [[Note]] link", "- [ab] two", "- [] empty"));
+    expect(board.lanes[0].items.map((i) => i.title)).toEqual([
+      "[[Note]] link",
+      "[ab] two",
+      "[] empty",
+    ]);
+  });
+
+  test("an untidy board saves as the expected file, and that file saves unchanged", () => {
+    const saved = serializeBoard(parseBoard(fixture("messy-board.md")));
+    expect(saved).toBe(fixture("messy-board.saved.md"));
+    expect(saved).not.toMatch(/^- \[ \] \[/m);
+    expect(serializeBoard(parseBoard(saved))).toBe(saved);
   });
 });

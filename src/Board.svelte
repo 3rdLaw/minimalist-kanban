@@ -5,6 +5,7 @@
   import { Menu, Notice, Platform } from "obsidian";
   import { onDestroy, onMount } from "svelte";
   import { generateId } from "./types";
+  import { setChecked } from "./parser";
 
   export let board;
   export let settings;
@@ -251,7 +252,7 @@
       const item = lane.items.find((i) => i.id === detail.itemId);
       if (item) {
         item.title = detail.title;
-        if (detail.checked !== undefined) item.checked = detail.checked;
+        if (detail.checked !== undefined) setChecked(item, detail.checked);
         board = board;
         save();
       }

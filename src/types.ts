@@ -1,7 +1,14 @@
 export interface Item {
   id: string;
   title: string;
+  /** Done: the task status is `x` or `X`. */
   checked: boolean;
+  /**
+   * The status character as written, when it is not what `checked` alone
+   * would write (`x` or a space): `X`, or a custom status such as `-` or `/`.
+   * Kept so a save does not rewrite it; setting `checked` clears it.
+   */
+  status?: string;
 }
 
 /**

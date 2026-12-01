@@ -53,7 +53,7 @@ kanban-plugin: board
 - **Card menu** — click or tap the `⋮` button on a card to duplicate, move, archive, or delete it
 - **Create notes from cards** — turn a card into a linked note from the card menu
 - **Archive** — archive cards to move them out of the board without deleting them
-- **Checkboxes** — cards are stored with `- [ ]`/`- [x]` syntax, compatible with Obsidian Tasks and Dataview. Optionally display checkboxes in the UI via Settings.
+- **Checkboxes** — cards are stored with `- [ ]`/`- [x]` syntax, compatible with Obsidian Tasks and Dataview. Optionally display checkboxes in the UI via Settings. Any other one-character status (`- [-]`, `- [/]`, `- [X]`) is kept as written; the board shows it unchecked unless it is `x` or `X`, and ticking or unticking the card's checkbox replaces it with `x` or a space.
 - **Mobile support** — touch-friendly drag-and-drop and always-visible menu buttons
 
 ## Migrating from the Kanban plugin

@@ -66,6 +66,14 @@ describe("reconcileIds", () => {
     expect(next.lanes[0].items.some((i) => oldIds.has(i.id))).toBe(false);
   });
 
+  test("a status changed remotely re-ids that lane's cards", () => {
+    const changed = BASE.replace("- [ ] Task B", "- [-] Task B");
+    const { current, next, matched } = reconcile(BASE, changed);
+    expect(matched).toBe(true);
+    const oldIds = new Set(current.lanes[0].items.map((i) => i.id));
+    expect(next.lanes[0].items.some((i) => oldIds.has(i.id))).toBe(false);
+  });
+
   test.each([
     ["inserted", BASE.replace("## Doing", "## New\n\n## Doing")],
     ["deleted", BASE.replace("## Doing\n- [ ] Task C\n\n", "")],
