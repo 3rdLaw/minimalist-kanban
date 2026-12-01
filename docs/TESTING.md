@@ -4,13 +4,80 @@
 npm test              # vitest unit suite
 npm run lint          # eslint + svelte-check (src) + tsc (tests)
 npm run check:tests   # typecheck everything under tests/ on its own
-npm run test:e2e      # drives a live Obsidian (~2 min)
+npm run build         # the sandbox tests this checkout's main.js
+npm run test:e2e      # a sandboxed, headless Obsidian (~45s)
+npm run test:e2e:live # the Obsidian you have open (~2 min)
 ```
 
-The e2e suite in `tests/e2e/sanity.e2e.ts` drives a real Obsidian instance
-through the `obsidian` CLI. The vault is `tests/e2e/minimalist-kanban-vault/`,
-tracked in git, with the plugin directory symlinked to the repo root — so the
-running app always loads this checkout's `main.js`. Build before running.
+The e2e suite in `tests/e2e/sanity.e2e.ts` drives a real Obsidian through its
+CLI. The vault is `tests/e2e/minimalist-kanban-vault/`, tracked in git. There
+are two targets, picked by `E2E_TARGET` (default `sandbox`); the suite prints
+which one it is driving before the first test.
+
+### The sandbox (default)
+
+A throwaway Obsidian the suite starts and stops itself
+(`tests/e2e/obsidian-target.ts`):
+
+- **Version**: pinned to **1.12.7** by `SANDBOX_OBSIDIAN_VERSION` in
+  `sanity.e2e.ts`; override with `E2E_OBSIDIAN_VERSION=1.15.1` (or `latest`).
+  The installer defaults to the same version (`E2E_OBSIDIAN_INSTALLER`
+  overrides; if that one does not exist, the newest compatible one is used).
+- **Download and cache**: the `obsidian-launcher` dev dependency fetches the
+  official release assets from GitHub into
+  `~/.cache/obsidian-e2e/obsidian-cache` on first use of a version, roughly
+  330MB per version (app plus installer). Beta builds need an Insiders
+  account, so they cannot be used: `minAppVersion` 1.1.13 is one; the earliest
+  public release at or after it is 1.1.15.
+- **Isolation**: its own `--user-data-dir` (single-instance lock,
+  localStorage, vault registry) and its own `XDG_RUNTIME_DIR`, on a copy of
+  the vault in `/tmp` with the plugin installed from **this checkout's**
+  `main.js`, `manifest.json` and `styles.css`. A run from a worktree tests that
+  worktree. `main.js` is gitignored here, so the suite refuses to start a
+  sandbox if it is missing or older than anything in `src/`: run
+  `npm run build` first.
+- **Transport**: from 1.12.7 the installer ships `obsidian-cli`, a socket
+  client (a few ms a call, no app launch) that the sandbox's runtime dir
+  points at the sandbox and nothing else. The bridge is off and
+  `plugin:reload` is the CLI's real one. Before 1.12.7 there is no CLI: a
+  test-only bootstrap plugin starts the bridge's poller and the bridge carries
+  everything.
+- **Display**: none needed. From 1.12.7 it runs headless
+  (`--ozone-platform=headless`, display variables removed from its
+  environment); screenshots in failure artifacts still work. Older installers
+  (Electron 28) crash headless and get a private Xvfb instead, which must be on
+  `PATH` or from Homebrew (`brew install xorg-server`, no root).
+  `E2E_SANDBOX_DISPLAY=window` shows a normal window.
+- **Cleanup**: stopped on exit, and by a detached watchdog if the suite is
+  killed; its `/tmp` directory goes with it. `E2E_SANDBOX_KEEP=1` keeps the
+  files (vault copy, `obsidian.log`) for debugging, and
+  `E2E_SANDBOX_ARGS="--remote-debugging-port=9333"` passes Electron switches
+  through.
+- No lock and no session environment needed; several sandbox runs can run at
+  once. A filtered run starts a fresh sandbox, so it always runs the current
+  build.
+
+### The live target (`npm run test:e2e:live`)
+
+The Obsidian the maintainer has open, on the git-tracked vault. Everything
+below is about this target only:
+
+- `tests/e2e/setup.sh` builds and makes the vault's plugin directory a symlink
+  to the checkout that ran it; open the vault once in Obsidian and enable the
+  plugin. Obsidian then loads **that** checkout's `main.js`, wherever the suite
+  is invoked from, at whatever version the installed app has updated itself
+  to. To test a branch, use the sandbox.
+- The `obsidian` CLI must inherit the graphical session's `DISPLAY`,
+  `WAYLAND_DISPLAY` and `XAUTHORITY` (status 139 otherwise; see CLAUDE.md).
+- Obsidian is the developer's running application: never kill or restart it.
+- Calls go through the in-renderer bridge (pattern 7); the window is raised
+  at bootstrap and by the few calls that stay on the CLI.
+- Serialise runs with any other agent driving the same app:
+  `flock ~/.cache/obsidian-e2e/run.lock npm run test:e2e:live`.
+- The two mobile tests call `app.emulateMobile()`, which on this target sets a
+  localStorage flag shared with the maintainer's real vault and reloads their
+  window. They still work here, but the sandbox, where the flag lands in its
+  own throwaway user-data-dir, is where they belong.
 
 `.claude/e2e-flake-patterns.md` symlinks here. That symlink is not tracked
 (`.claude/` is gitignored); this file is the source of truth.
@@ -130,6 +197,9 @@ own, and the archive/undo tests need the plugin's own bookkeeping intact.
 
 ### 7. Don't spawn a process per command — the bridge
 
+This is about the **live** target. In the sandbox the CLI is a socket client
+that launches nothing, and the bridge is off.
+
 `obsidian <cmd>` is not a thin client. It is
 `flatpak run md.obsidian.Obsidian <cmd>`: a **full Obsidian launch** that hands
 the command to the running instance over Electron's single-instance IPC, then
@@ -165,11 +235,16 @@ then brought it to about 2 minutes (120s). (fleet-tables went from 974 launches 
   markdown post-processors. Those 5 launches a run are the price of a reload
   that actually reloads.
 - **`app.emulateMobile()` reloads the renderer** and takes the poller with it,
-  so the mobile test calls `bridgeExpectReload()` first — otherwise the call
+  so on the live target `setMobile()` calls `bridgeExpectReload()` first — otherwise the call
   waits out the full 15s ceiling for a reply that died with the page. This is
   explicit rather than inferred on purpose: an earlier heartbeat-based guess
   could not tell a reloaded renderer from a busy one, and kept declaring a
-  working bridge dead.
+  working bridge dead. In the sandbox there is no bridge, and a CLI eval whose
+  renderer reloads under it may get no reply (cli() would then wait out its
+  timeout and retry), so `setMobile()` schedules `emulateMobile(on)` for after
+  the eval has replied, skips it when the page is already in that mode, and
+  polls for `is-mobile`, layout-ready and the plugin. `emulateMobile(on)` sets
+  rather than toggles, so a repeated call can only re-set the same mode.
 
 ### 8. Wait for output only the plugin can produce
 
@@ -199,7 +274,9 @@ is a separate saved layout, restored on every `emulateMobile(true)`. A mobile
 test that leaves a board open there decides what the next run's mobile tests
 open, so both mobile tests use the shared test board (`createBoard()`), which
 every run recreates. Leaving the actions board there — which the end-of-run
-sweep deletes — made the next run's mobile view open a missing file.
+sweep deletes — made the next run's mobile view open a missing file. A fresh
+sandbox has no `workspace-mobile.json` at all, so both tests also show the test
+board explicitly after switching.
 
 ### 10. Sweep created files at end of run, not only inline
 
@@ -254,6 +331,16 @@ not `any`; casts vanish at compile time.
 
 Most of the suite still uses `evaluate()`; it works, and there is no need to
 convert it wholesale.
+
+## The host-note guard
+
+After each test, the runner compares `_e2e_host.md` with its content at the
+start of the run (the open editor's text when a leaf has it loaded, else the
+file on disk). A difference that persists fails that test, names the previous
+test too (a write can land late), and puts the note back. PASS/FAIL is printed
+after cleanup so a write landing during cleanup still counts. On the live
+target the note is a committed file in the maintainer's checkout, so a stray
+keystroke into the raised window would otherwise dirty their tree unnoticed.
 
 ## Failure artifacts
 
@@ -314,7 +401,8 @@ E2E="link suggest" npm run test:e2e
 ```
 
 Case-insensitive substring of the test name. Everything else is skipped and the
-summary reports the skip count. The full run is ~2 minutes; one test is seconds.
+summary reports the skip count. A full sandbox run is ~45s (~2 minutes live);
+one test is a few seconds, sandbox startup included.
 
 **Every test passes on its own.** All 28 were verified individually, not
 inferred — if one only passes as part of a full run, that is a bug in the test.

@@ -29,7 +29,8 @@ npm run build       # production bundle -> main.js (gitignored)
 npm run dev         # watch build with inline source maps
 npm test            # vitest unit suite (jsdom, mocked Obsidian + SortableJS)
 npm run lint        # eslint src/ + svelte-check (src) + tsc on tests/
-npm run test:e2e    # drives a live Obsidian; see below
+npm run test:e2e    # sandboxed headless Obsidian; see below
+npm run test:e2e:live  # the Obsidian you have open; see below
 ```
 
 `npm run lint` must finish with zero errors and zero warnings. It is three
@@ -40,23 +41,44 @@ mock in `tests/mocks/obsidian.ts` needs a matching declaration in
 
 ### E2E tests
 
-`npm run test:e2e` needs a running Obsidian (1.12+, with its CLI) that has the
-committed test vault `tests/e2e/minimalist-kanban-vault/` registered and the
-plugin enabled; `tests/e2e/setup.sh` does the build and the symlink. If that
-isn't available, say so and don't report the e2e suite as passing.
+`npm run test:e2e` runs the suite in a **sandboxed, headless Obsidian** that it
+downloads, starts and stops itself: pinned to 1.12.7, on a copy of the test
+vault `tests/e2e/minimalist-kanban-vault/` in `/tmp`, with this checkout's
+build. It needs no display, no running Obsidian and no setup beyond `npm ci`
+(the first run of a version downloads ~330MB into
+`~/.cache/obsidian-e2e/obsidian-cache`). Run it freely, full (~45s) or
+filtered. TESTING.md, "The sandbox", has the details and overrides
+(`E2E_OBSIDIAN_VERSION`, `E2E_SANDBOX_DISPLAY`, ...).
 
-- Build first. The vault's plugin directory is a symlink to the checkout that
-  ran `setup.sh`, so Obsidian loads that checkout's `main.js`. From a second
-  checkout or worktree, the suite exercises whichever build the registered
-  vault points at, not necessarily yours.
+- **Build first.** The sandbox installs `main.js` from the checkout you run
+  in, and `main.js` is gitignored: the suite refuses to start if it is missing
+  or older than `src/`. Running from a worktree tests that worktree.
 - Run one test with `E2E="<name substring>" npm run test:e2e`.
+- Obsidian 1.12.7 and later run headless. Older versions (no CLI, Electron 28)
+  need `Xvfb`; beta versions (including `minAppVersion` 1.1.13) cannot be
+  downloaded without an Insiders account.
 - A failing test writes the renderer's state (JSON) and a screenshot (PNG) to
   `~/.cache/obsidian-e2e/<vault>/failures/<run>/` and prints the path under
-  the FAIL line. Read those before re-running.
+  the FAIL line. Read those before re-running. A test during which the host
+  note `_e2e_host.md` changed fails, and the note is put back.
 - In new tests, run page code with `evalFn(fn, ...args)` rather than
   `evaluate("...")`: it is typechecked and needs no escaping. Wait for
   conditions with `waitFor`/`waitUntil` (they poll every 40ms), never a fixed
   `sleep`. TESTING.md has the rules for both.
+- `tests/e2e/bridge.ts`, `obsidian-target.ts` and `obsidian-sandbox-setup.mjs`
+  are shared byte-for-byte with the fleet-tables repo: change both or neither.
+
+**The live target**, `npm run test:e2e:live`, drives the Obsidian the
+maintainer has open instead. Only use it when the installed app itself is
+what needs testing. Everything in this list applies to the live target only:
+
+- It needs that Obsidian (1.12+, with its CLI) running with the test vault
+  registered and the plugin enabled; `tests/e2e/setup.sh` does the build and
+  the symlink. If that isn't available, say so and don't report the live
+  suite as passing.
+- The vault's plugin directory is a symlink to the checkout that ran
+  `setup.sh`, so Obsidian loads that checkout's `main.js`, not necessarily
+  yours, at whatever version the app has updated itself to.
 - On Linux, the `obsidian` CLI must inherit the graphical session's
   environment (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`; on systemd,
   `systemctl --user show-environment` has the current values). Without it,
@@ -65,7 +87,12 @@ isn't available, say so and don't report the e2e suite as passing.
   benign and also appears on successful calls.
 - Obsidian is the developer's running application, not a test fixture. Never
   kill or restart it to clear state. If tests fail or hang, re-run them; a test
-  that needs a clean plugin reloads the plugin.
+  that needs a clean plugin reloads the plugin. (The sandbox's processes are
+  the suite's own, and it stops them.)
+- Another agent may be driving the same app: serialise live runs with
+  `flock ~/.cache/obsidian-e2e/run.lock npm run test:e2e:live`.
+- The two mobile tests use `app.emulateMobile()`, which on the live app sets a
+  flag shared with the maintainer's real vault. They belong in the sandbox.
 
 ## Working rules
 

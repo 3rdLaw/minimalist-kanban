@@ -179,7 +179,7 @@ obsidian vault=minimalist-kanban-vault plugin:enable id=minimalist-kanban
 npm run test:e2e
 ```
 
-The e2e tests use `npx tsx` to run a plain Node script that calls the Obsidian CLI via `child_process.execSync`. Most calls go through an in-renderer bridge (~24ms each) rather than a CLI launch (~770ms); the full suite runs in about 2 minutes (see TESTING.md, flake pattern 7). The test vault name defaults to `minimalist-kanban-vault` and can be overridden with the `OBSIDIAN_E2E_VAULT` environment variable. Drag-and-drop is simulated with staged synthetic events (pointerdown → dragstart → dragover → drop) because SortableJS uses native HTML5 DnD in Electron; see `synthDrag` in `sanity.e2e.ts`.
+The e2e tests use `npx tsx` to run a plain Node script that calls the Obsidian CLI via `child_process.execSync`. By default it starts its own headless Obsidian (a pinned version, on a copy of the test vault) and talks to it through that build's socket CLI; the full suite runs in about 45 seconds. Against the developer's running Obsidian (`npm run test:e2e:live`) most calls go through an in-renderer bridge instead, and a run takes about 2 minutes. See TESTING.md. The test vault name defaults to `minimalist-kanban-vault` and can be overridden with the `OBSIDIAN_E2E_VAULT` environment variable. Drag-and-drop is simulated with staged synthetic events (pointerdown → dragstart → dragover → drop) because SortableJS uses native HTML5 DnD in Electron; see `synthDrag` in `sanity.e2e.ts`.
 
 ## Building the plugin
 

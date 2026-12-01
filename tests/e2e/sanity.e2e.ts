@@ -865,7 +865,7 @@ let skipped = 0;
 
 /**
  * `E2E="substring" npm run test:e2e` runs only tests whose name contains the
- * substring, case-insensitively. The full run takes ~2 minutes; one test takes
+ * substring, case-insensitively. A full sandbox run takes ~45s; one test takes
  * seconds, which matters when iterating on a single failure.
  */
 const E2E_FILTER = process.env.E2E?.toLowerCase() ?? "";
