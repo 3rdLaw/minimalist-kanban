@@ -110,6 +110,25 @@
     el.setCssProps({ height: el.scrollHeight + "px" });
   }
 
+  // As the text grows, the card can grow past the bottom of a list that
+  // scrolls, taking its last lines and the check button out of sight. Scroll
+  // the list (only the list: scrolling Obsidian's containers would move the
+  // whole board) so the card's bottom, where the button is, stays in view.
+  function keepCardInList(el) {
+    const card = el?.closest(".kb-item");
+    const list = card?.closest(".kb-lane-items");
+    if (!card || !list) return;
+    const c = card.getBoundingClientRect();
+    const l = list.getBoundingClientRect();
+    const bottom = l.bottom - parseFloat(getComputedStyle(list).paddingBottom || "0");
+    if (c.bottom > bottom) list.scrollTop += c.bottom - bottom;
+  }
+
+  function handleInput() {
+    autoResize(editInput);
+    keepCardInList(editInput);
+  }
+
   function handleTitleClick(e) {
     // Ctrl/Cmd+Click: if the click didn't land on a rendered link,
     // try to extract a wikilink from the raw title and open it
@@ -235,7 +254,7 @@
       bind:value={editValue}
       on:blur={finishEdit}
       on:keydown={handleKeydown}
-      on:input={() => autoResize(editInput)}
+      on:input={handleInput}
       data-draft-original={item.title}
       data-draft-label="Card"
       class="kb-item-edit"

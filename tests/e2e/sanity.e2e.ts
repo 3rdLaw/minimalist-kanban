@@ -1273,6 +1273,9 @@ const LAYOUT_CONTENT = [
   "- [ ] مرحبا بالعالم هذا نص عربي",
   "- [ ] שלום עולם mixed with English",
   "",
+  "## Long",
+  ...Array.from({ length: 40 }, (_, i) => `- [ ] Card ${i + 1}`),
+  "",
 ].join("\n");
 
 /**
@@ -1289,7 +1292,7 @@ function setupLayoutBoard(): void {
   }, LAYOUT_PATH, LAYOUT_CONTENT);
   waitFor(`read path="${LAYOUT_PATH}"`, (c) => c.includes("## Blocks"), 5000);
   showInHostLeaf(LAYOUT_PATH);
-  waitForDom(".kb-lane", "2", 8000);
+  waitForDom(".kb-lane", "3", 8000);
 }
 
 test("layout: a long unbroken list name wraps, keeping the count and menu in the list", () => {
@@ -1448,6 +1451,58 @@ test("layout: the board's text follows Obsidian's font size, and is unchanged at
   } finally {
     setBaseFontSize(typeof before === "number" ? before : 16);
   }
+});
+
+/** The "Long" list on the layout board: its card list, the focused editor or box, and their edges. */
+function longListState() {
+  return evalFn(() => {
+    const lane = [...document.querySelectorAll<HTMLElement>(".kb-lane")].find(
+      (l) => l.querySelector(".kb-lane-title")?.textContent === "Long"
+    );
+    const list = lane?.querySelector<HTMLElement>(".kb-lane-items");
+    if (!lane || !list) throw new Error("no Long list");
+    const edge = (el: Element | null | undefined) => {
+      const r = el?.getBoundingClientRect();
+      return r ? { top: Math.round(r.top), bottom: Math.round(r.bottom) } : null;
+    };
+    return {
+      lane: edge(lane),
+      list: edge(list),
+      card: edge(list.querySelector(".kb-item-edit")?.closest(".kb-item")),
+      box: edge(lane.querySelector(".kb-add-item-input")),
+      boxScrolls: (() => {
+        const box = lane.querySelector<HTMLTextAreaElement>(".kb-add-item-input");
+        return box ? box.scrollHeight > box.clientHeight + 1 : false;
+      })(),
+    };
+  });
+}
+
+/** Set the focused textarea's text as typing would, one input event. */
+function typeInto(selector: string, value: string): void {
+  evalFn((sel: string, v: string) => {
+    const ta = document.querySelector<HTMLTextAreaElement>(sel);
+    if (!ta) throw new Error(`no ${sel}`);
+    ta.focus();
+    ta.value = v;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  }, selector, value);
+}
+
+test("layout: a card editor that grows past the bottom of its list stays in view", () => {
+  setupLayoutBoard();
+  // Edit the last card, scrolled into view at the bottom of the list.
+  evalFn(() => {
+    const titles = [...document.querySelectorAll<HTMLElement>(".kb-item-title")];
+    const last = titles.find((t) => t.textContent === "Card 40");
+    if (!last) throw new Error("no Card 40");
+    last.scrollIntoView({ block: "end" });
+    last.click();
+  });
+  waitUntil(longListState, (st) => st.card !== null, 3000);
+  typeInto(".kb-item-edit", "Card 40" + "\nmore".repeat(8));
+  const st = waitUntil(longListState, (x) => !!x.card && !!x.list && x.card.bottom <= x.list.bottom, 2000);
+  assert.ok(st.card && st.list && st.card.top >= st.list.top, `editor above the list: ${JSON.stringify(st)}`);
 });
 
 // ── Mobile: lanes stay within viewport ──────────────────
