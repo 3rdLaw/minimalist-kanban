@@ -1,7 +1,9 @@
-import { describe, test, expect, vi, afterEach } from "vitest";
+import { describe, test, expect, vi, afterEach, afterAll } from "vitest";
 import KanbanBoardPlugin from "../src/main";
 import { KanbanView, KANBAN_VIEW_TYPE } from "../src/KanbanView";
-import { WorkspaceLeaf, TFile, MarkdownView, setIcon } from "obsidian";
+import { WorkspaceLeaf, TFile, MarkdownView, TextFileView, setIcon } from "obsidian";
+import { fireEvent } from "@testing-library/svelte";
+import { DEFAULT_SETTINGS } from "../src/settings";
 
 function tfile(path: string): TFile {
   return Object.assign(new TFile(), {
@@ -23,6 +25,7 @@ function makeApp() {
       create: vi.fn(async (path: string, _content?: string) => tfile(path)),
     },
     workspace: {
+      containerEl: document.body,
       on: vi.fn().mockReturnValue({}),
       getLeaf: vi.fn().mockReturnValue({ openFile: vi.fn().mockResolvedValue(undefined) }),
       getActiveViewOfType: vi.fn().mockReturnValue(null),
@@ -397,5 +400,85 @@ describe("injectToggleButtons", () => {
     (plugin as any).injectToggleButtons();
 
     expect(actionsEl.querySelector("[data-kb-toggle]")).toBeNull();
+  });
+});
+
+describe("saving when the app goes to the background", () => {
+  const MD = "---\nkanban-plugin: board\n---\n\n## To Do\n- [ ] Task A\n";
+
+  function boardView() {
+    const view = new KanbanView({} as any, { settings: { ...DEFAULT_SETTINGS } } as any);
+    (view as any).file = tfile("Board.md");
+    view.setViewData(MD, true);
+    return view;
+  }
+
+  /** Loads the plugin with `views` open; returns its visibilitychange handler. */
+  async function load(views: KanbanView[]) {
+    const app = makeApp();
+    app.workspace.getLeavesOfType.mockImplementation((type: string) =>
+      type === KANBAN_VIEW_TYPE ? views.map((view) => ({ view })) : []
+    );
+    const { plugin } = await makePlugin(app, { load: true });
+    const call = ((plugin as any).registerDomEvent as ReturnType<typeof vi.fn>).mock.calls.find(
+      ([el, type]) => el === document && type === "visibilitychange"
+    );
+    expect(call).toBeDefined();
+    return call![2] as () => void;
+  }
+
+  let visibility: DocumentVisibilityState = "visible";
+  const visibilityState = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  const save = vi.spyOn(TextFileView.prototype, "save");
+  afterEach(() => {
+    visibility = "visible";
+    save.mockClear();
+  });
+  afterAll(() => {
+    visibilityState.mockRestore();
+    save.mockRestore();
+  });
+
+  test("writes a board with an unsaved change at once, and only once", async () => {
+    const view = boardView();
+    const requestSave = vi.spyOn(view, "requestSave");
+    await fireEvent.click(view.contentEl.querySelector(".kb-add-lane-btn")!);
+    expect(requestSave).toHaveBeenCalled();
+    const onVisibility = await load([view]);
+
+    visibility = "hidden";
+    onVisibility();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.instances[0]).toBe(view);
+
+    // Nothing new since: hidden again writes nothing.
+    onVisibility();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  test("writes nothing for a board without unsaved changes", async () => {
+    const onVisibility = await load([boardView()]);
+    visibility = "hidden";
+    onVisibility();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  test("does nothing when the app becomes visible", async () => {
+    const view = boardView();
+    await fireEvent.click(view.contentEl.querySelector(".kb-add-lane-btn")!);
+    const onVisibility = await load([view]);
+    onVisibility();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  test("a save the debounce ran clears the unsaved change", async () => {
+    const view = boardView();
+    await fireEvent.click(view.contentEl.querySelector(".kb-add-lane-btn")!);
+    await view.save();
+    save.mockClear();
+    const onVisibility = await load([view]);
+    visibility = "hidden";
+    onVisibility();
+    expect(save).not.toHaveBeenCalled();
   });
 });

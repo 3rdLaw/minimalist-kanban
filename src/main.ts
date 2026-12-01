@@ -46,6 +46,16 @@ export default class KanbanBoardPlugin extends Plugin {
     });
 
     this.patchSetViewState();
+    // Android may kill an app in the background at any time, and a change
+    // made just before the user switched away is still waiting out
+    // requestSave()'s 2s debounce. Write it as the app is hidden instead
+    // (Obsidian 1.15+ does this itself; older versions do not). Only the main
+    // window's document is watched: a phone has no other window, and a
+    // desktop popout hidden on its own is not at risk of being killed.
+    const doc = this.app.workspace.containerEl.ownerDocument;
+    this.registerDomEvent(doc, "visibilitychange", () => {
+      if (doc.visibilityState === "hidden") this.saveBoardsNow();
+    });
     this.registerEvent(
       this.app.workspace.on("layout-change", () => this.injectToggleButtons())
     );
@@ -63,6 +73,13 @@ export default class KanbanBoardPlugin extends Plugin {
         leaf.view.onSettingsChanged();
       }
     });
+  }
+
+  /** Writes every open board's pending change now; see saveNow(). */
+  saveBoardsNow() {
+    for (const leaf of this.app.workspace.getLeavesOfType(KANBAN_VIEW_TYPE)) {
+      if (leaf.view instanceof KanbanView) void leaf.view.saveNow();
+    }
   }
 
   private patchSetViewState() {

@@ -103,6 +103,7 @@ export class TextFileView {
   }
 
   requestSave() {}
+  save(_clear?: boolean): Promise<void> { return Promise.resolve(); }
 }
 
 export class Plugin {
@@ -112,6 +113,7 @@ export class Plugin {
   register = vi.fn();
   registerView = vi.fn();
   registerEvent = vi.fn();
+  registerDomEvent = vi.fn();
   addCommand = vi.fn();
   addSettingTab = vi.fn();
 }

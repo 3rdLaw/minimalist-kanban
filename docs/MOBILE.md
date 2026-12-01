@@ -50,3 +50,19 @@ An external change to an open board (usually an Obsidian Sync pull) updates it i
 - **Typing continued uninterrupted:** the in-place update worked.
 - **Keyboard closed and a notice appeared** (`.kb-draft-notice`, with Copy and Dismiss): a remount, which is expected when the lanes changed, or when SortableJS still thinks a drag is in progress (`KanbanView.setViewData` remounts while `Sortable.dragged` or `Sortable.active` is set). On Android a scroll that starts on a card cannot cause this: measured in the emulator, such a swipe ends in exactly one `pointercancel` and no `pointerup`, and SortableJS ends the gesture on that `pointercancel`, so `Sortable.dragged` is null afterwards and an external change updates the board in place. The reason is that SortableJS turns off native drag and drop on Chrome for Android (`supportDraggable` excludes it), and without native drag and drop it listens for `pointercancel`. With native drag and drop, as on desktop Chromium, it does not, which is the case the desktop e2e test "a cancelled touch on a card does not force a remount" models.
 - **Text vanished with no notice:** a real bug.
+
+## Saving when the app goes to the background
+
+Android may kill an app in the background at any time. The board saves through `requestSave()`, which Obsidian debounces by 2s, so a change made just before the user switches away is the one at risk. The plugin listens for `visibilitychange` on the main window's document and, when it reports `hidden`, saves every open board that has a change still waiting for the debounce (`KanbanBoardPlugin.saveBoardsNow()` → `KanbanView.saveNow()`). That is the same `TextFileView.save()` the debounce would run, so it writes the same text; a board with nothing pending is not written, and when the debounce later runs out `save()` finds nothing new. On desktop the event also fires on minimising or switching away; it saves a little earlier there and has no other effect.
+
+Measured in the emulator (Obsidian 1.15.1, WebView 133, 66 Home presses), pressing Home gives, in order:
+
+1. `pause` on `document` (Capacitor's, from the Activity's `onPause`), as Home is pressed.
+2. 450-1100ms later, within 200ms of each other and in either order: `visibilitychange` (`hidden`), and a `blur` on `window` that Obsidian dispatches itself from Capacitor's `appStateChange` (`onStop`).
+3. No `pagehide` and no `freeze`. Timers keep running in the background, throttled to about once a second.
+
+The handler's write started 1-56ms after `visibilitychange` and took 6-350ms.
+
+Obsidian 1.15.1 itself saves, on that `appStateChange`, every text view that is `dirty`, which includes a board with a pending `requestSave()`. Older versions do less (read from the app bundles, which carry the mobile code): 1.7.4 and 1.12.7 save only views whose `data` differs from what was last saved, which a board's pending change never does (its `data` is only updated by `save()`), and 1.6.2 and older save nothing on going to the background. So on 1.15 this handler writes at about the moment Obsidian would, and the device tests pass without it too; on the older versions that `minAppVersion` 1.3.5 allows, it is the only thing that writes the change before the debounce. Hiding `dirty` from Obsidian's scan in the emulator, which is what those versions see, a card added just before Home and killed 1s later was lost 10 times out of 10 without the handler and kept 10 out of 10 with it.
+
+Neither helps when the app is killed before Android reports it stopped, the 450ms or more between `pause` and `visibilitychange`: killed 300ms after Home, the card was lost 9 times out of 10 both with and without the handler (MOBILE-E2E.md, test 30). Saving on `pause` as well kept it 10 times out of 10 in an experiment, the write finishing within 61ms of `pause`, but `pause` is a Capacitor event rather than a web or Obsidian API, so the plugin does not rely on it.

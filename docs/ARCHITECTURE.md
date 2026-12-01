@@ -28,6 +28,8 @@ When a kanban file is opened:
 
 Data flows one way: user action → callback prop (`onItemAdd`, `onLaneMove`, …) → Board handler → mutate `board` → `save()` → `onChange` callback → `KanbanView.requestSave()` → `TextFileView` writes Markdown to disk.
 
+`requestSave()` is debounced by 2s. When the app goes to the background (`visibilitychange` to `hidden`), the plugin saves every open board with a change still waiting for it at once, because Android may kill a background app before the debounce runs out; see [MOBILE.md](MOBILE.md), "Saving when the app goes to the background".
+
 Changes from outside the view — Obsidian Sync, another device, another pane editing the same file — come back in through `setViewData(data, false)`. See design constraint 7.
 
 ### Frontmatter convention
@@ -48,7 +50,7 @@ The plugin intercepts `setViewState` on all workspace leaves so that opening suc
 
 | File | Purpose |
 |---|---|
-| `main.ts` | Plugin entry point. Registers view, commands ("Create new Kanban board", "Toggle Kanban/Markdown view"), settings tab, and the `setViewState` monkey-patch for auto-redirect. |
+| `main.ts` | Plugin entry point. Registers view, commands ("Create new Kanban board", "Toggle Kanban/Markdown view"), settings tab, the `setViewState` monkey-patch for auto-redirect, and the save of pending board changes when the app goes to the background. |
 | `KanbanView.ts` | `TextFileView` subclass. Bridges Obsidian's file I/O with the Svelte component tree. Calls `parseBoard`/`serializeBoard` and mounts `Board.svelte`; on an external change, updates the mounted board in place or remounts, and hands back any uncommitted text a remount destroyed. |
 | `parser.ts` | Pure-function Markdown ↔ Board serialization. Parses `## ` headings as lanes, `- ` items as cards (with optional `[ ]`/`[x]` checkboxes), supports multi-line card text (indented continuation, including tab-indented and interior blank lines), and an archive section delimited by `---` followed by `## Archive`. Opaque Markdown is preserved in card-relative blocks so notes, code fences, and other unrecognized content are not moved past later cards on save; blank lines between preamble paragraphs also survive. CRLF input is normalized to LF. Card text containing `---`/`## ` lines is escaped via indentation and cannot corrupt the board structure. Board syntax is column-sensitive in the CommonMark sense: a heading, card, fence or archive marker is only recognized within three spaces of the left margin, so indented code blocks stay opaque. |
 | `reconcile.ts` | `reconcileIds()`: carries ids from the board on screen onto a freshly parsed one, by equality only, so an external change can update the mounted component in place. See design constraint 7. |
@@ -84,7 +86,7 @@ The plugin intercepts `setViewState` on all workspace leaves so that opening suc
 | `lane.test.ts` | `Lane.svelte`: rendering, adding items, lane title editing, context menu, SortableJS initialization and configuration. |
 | `board.test.ts` | `Board.svelte`: adding lanes/items, deleting, renaming, moving lanes, card context menu actions (duplicate, move to top/bottom, move to list, archive), drag-and-drop via SortableJS `onEnd` simulation, new note from card, per-action undo toasts. |
 | `link-suggest.test.ts` | `LinkSuggest`: trigger detection, file/heading search, keyboard navigation, acceptance, lifecycle. |
-| `main.test.ts` | `main.ts`: the `setViewState` redirect patch (and its uninstall), `checkIsKanban` cache/content fallback, view toggling, board creation (default folder, name collisions), settings persistence, toolbar button injection. |
+| `main.test.ts` | `main.ts`: the `setViewState` redirect patch (and its uninstall), `checkIsKanban` cache/content fallback, view toggling, board creation (default folder, name collisions), settings persistence, toolbar button injection, saving pending board changes (and only those) when the app goes to the background. |
 | `kanban-view.test.ts` | `KanbanView`: parse → render → serialize round-trip through the view, frontmatter preservation, `onChange` → `requestSave` wiring, clear/close lifecycle, live settings updates, and external changes — in-place updates that keep focused inputs, remounts, the draft-rescue Notice, menus and undo toasts retired, a replaced component's `onChange` ignored. |
 | `reconcile.test.ts` | `reconcileIds`: which ids carry over for each kind of change, extra-block anchors, duplicate titles, and that reconciling never changes the serialized board. |
 | `settings.test.ts` | `KBSettingTab`: toggle rendering, initial values, change handlers persisting via `saveSettings`. |

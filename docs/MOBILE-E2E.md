@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-29 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+30 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
@@ -93,12 +93,20 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
 27. **Quarantined**: Enter on Gboard while the typed word is still being
     composed (types on Gboard's letter keys by position).
 
-**lifecycle-late.e2e.ts, lifecycle-quick.e2e.ts** (each force-stops the app,
-so each runs in its own session)
+**lifecycle-late.e2e.ts, lifecycle-quick.e2e.ts, lifecycle-instant.e2e.ts**
+(each force-stops the app, so each runs in its own session; the timing of
+what happens on Home is in docs/MOBILE.md, "Saving when the app goes to the
+background")
 
 28. A card added just before Home survives the app being killed 5s later.
-29. **Quarantined**: the same, killed 1s after Home (inside the ~2s save
-    debounce). It lost the card in 1 of 4 runs.
+29. The same, killed 1s after Home (inside the ~2s save debounce, after the
+    `visibilitychange` on which the plugin saves). Kept in 10 of 10 runs with
+    that save and in 9 of 10 without it (Obsidian 1.15.1 saves at the same
+    moment itself); with Obsidian's own save masked, as on older versions,
+    10 of 10 against 0 of 10. The margin is narrow: the write finished
+    34-984ms before the kill.
+30. **Quarantined**: the same, killed 300ms after Home, before Android
+    reports the app stopped. Lost in 9 of 10 runs with or without the save.
 
 ### Expected failures, quarantine and mutations
 
@@ -109,7 +117,10 @@ so each runs in its own session)
   If the correct behaviour starts to hold, the test **fails** and says to
   remove the wrapper. Any other error (a timeout in setup) still fails.
 - **Quarantine**: quarantined tests are listed as pending and only run with
-  `MOBILE_QUARANTINE=1 npm run test:mobile`.
+  `MOBILE_QUARANTINE=1 npm run test:mobile`. Two are: 27 (Enter while Gboard
+  is still composing) and 30 (killed 300ms after Home). Test 29, killed 1s
+  after Home, was quarantined after losing the card in 1 of 4 runs and was
+  released once the plugin saved on `visibilitychange`.
 - **Mutations**: `MOBILE_MUTATION=<name>` injects known-bad CSS from the test
   side to prove a layout test can fail; it must make the named test fail.
   `no-absolute` (drops the board's absolute positioning) fails test 2;

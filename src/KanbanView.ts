@@ -40,6 +40,8 @@ export class KanbanView extends TextFileView {
   private plugin: KanbanBoardPlugin;
   private component: BoardExports | null = null;
   private props: BoardProps | null = null;
+  /** A change requestSave() has been asked to write and save() has not run since. */
+  private unsaved = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: KanbanBoardPlugin) {
     super(leaf);
@@ -96,6 +98,23 @@ export class KanbanView extends TextFileView {
     );
   }
 
+  /** Every write goes through here: the debounced one, saveNow(), and Obsidian's own. */
+  save(clear?: boolean): Promise<void> {
+    this.unsaved = false;
+    return super.save(clear);
+  }
+
+  /**
+   * Writes a change still waiting out requestSave()'s 2s debounce now, and
+   * does nothing if there is none. The plugin calls it when the app goes to
+   * the background, where Android may kill it before the debounce runs out.
+   * It is the same save() the debounce would run, so it writes the same
+   * text; when the debounce does run out, save() finds nothing new to write.
+   */
+  saveNow(): Promise<void> {
+    return this.unsaved ? this.save() : Promise.resolve();
+  }
+
   /** Obsidian calls this when the view moves to another file, after saving. */
   clear(): void {
     this.teardown();
@@ -141,6 +160,7 @@ export class KanbanView extends TextFileView {
         // disk over the change that caused the remount.
         if (this.props !== props) return;
         this.board = updatedBoard;
+        this.unsaved = true;
         this.requestSave();
       },
     });
