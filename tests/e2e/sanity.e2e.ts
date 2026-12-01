@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import type { App, TFile, WorkspaceLeaf } from "obsidian";
 import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload, nap } from "./bridge";
+import { openTarget } from "./obsidian-target";
 
 /**
  * The renderer's global `app`. It exists ONLY inside functions run in the page
@@ -24,8 +25,76 @@ interface AppInternals {
 /** A DOM element the tests tag with an expando to detect a remount. */
 type Probed = HTMLTextAreaElement & { __kbProbe?: boolean };
 
-const VAULT = process.env.OBSIDIAN_E2E_VAULT || "minimalist-kanban-vault";
-initBridge(VAULT);
+const VAULT_DEFAULT = "minimalist-kanban-vault";
+const VAULT = process.env.OBSIDIAN_E2E_VAULT || VAULT_DEFAULT;
+const PLUGIN_ID = "minimalist-kanban";
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+
+/**
+ * The Obsidian version a sandbox run uses unless E2E_OBSIDIAN_VERSION says
+ * otherwise. Pinned so a run is reproducible; 1.12.7 is also the first
+ * version whose installer ships the `obsidian-cli` the sandbox talks to.
+ */
+const SANDBOX_OBSIDIAN_VERSION = "1.12.7";
+
+/** "sandbox" or "live" when E2E_TARGET is unset. */
+const DEFAULT_TARGET: "sandbox" | "live" = "live";
+
+/**
+ * The sandbox installs the plugin from this checkout's built files, and
+ * main.js is gitignored here: fail before starting anything if it is missing
+ * or older than the source it is built from, rather than test a stale build.
+ */
+function assertFreshBuild(): void {
+  const main = path.join(REPO_ROOT, "main.js");
+  if (!fs.existsSync(main)) {
+    throw new Error(`${main} is missing. Run \`npm run build\` first: the sandbox tests this checkout's build.`);
+  }
+  const built = fs.statSync(main).mtimeMs;
+  const newest = (dir: string): { file: string; mtime: number } => {
+    let best = { file: "", mtime: 0 };
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const f = path.join(dir, e.name);
+      const c = e.isDirectory() ? newest(f) : { file: f, mtime: fs.statSync(f).mtimeMs };
+      if (c.mtime > best.mtime) best = c;
+    }
+    return best;
+  };
+  const src = newest(path.join(REPO_ROOT, "src"));
+  if (src.mtime > built) {
+    throw new Error(
+      `${main} is older than ${src.file}. Run \`npm run build\` first: the sandbox ` +
+      `tests this checkout's build, and would otherwise test a stale one.`
+    );
+  }
+}
+
+if ((process.env.E2E_TARGET ?? DEFAULT_TARGET).toLowerCase() === "sandbox") {
+  try {
+    assertFreshBuild();
+  } catch (e) {
+    console.error(`\n  ${(e as Error).message}\n`);
+    process.exit(1);
+  }
+}
+
+const TARGET = openTarget({
+  vaultName: VAULT,
+  vaultSource: path.join(__dirname, VAULT_DEFAULT),
+  pluginId: PLUGIN_ID,
+  pluginRoot: REPO_ROOT,
+  defaultAppVersion: SANDBOX_OBSIDIAN_VERSION,
+  defaultTarget: DEFAULT_TARGET,
+});
+// Normal end, process.exit() and an uncaught exception all emit "exit". A
+// signal or SIGKILL does not: the target's watchdog stops the sandbox then.
+process.on("exit", () => TARGET.stop());
+initBridge(VAULT, TARGET.bridgeOptions);
+const SANDBOX = TARGET.kind === "sandbox";
+
+// Say up front what is being driven, so a run against the owner's real app is
+// obvious in the log.
+console.log(`\n  minimalist-kanban e2e — vault "${VAULT}"\n  ${TARGET.description}`);
 const TEST_FILE = "E2E Sanity Test";
 const TEST_PATH = `${TEST_FILE}.md`;
 
@@ -59,10 +128,10 @@ function cli(cmd: string, retries = 3): string {
 
 /** The CLI path only: one `obsidian` launch per attempt, never the bridge. */
 function cliProcess(cmd: string, retries = 3): string {
-  const full = `obsidian vault="${VAULT}" ${cmd}`;
+  const full = `${TARGET.cli} vault="${VAULT}" ${cmd}`;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      return execSync(full, { encoding: "utf-8", timeout: 15_000 }).trim();
+      return execSync(full, { encoding: "utf-8", timeout: 15_000, env: TARGET.env }).trim();
     } catch (err: any) {
       const stderr = err.stderr?.toString().trim() ?? "";
       const stdout = err.stdout?.toString().trim() ?? "";
@@ -141,11 +210,23 @@ function evalFn<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): R {
     // undoes only `\"`, so the two escapings never meet.
     out = cliProcess(`eval code="${src.replace(/[\\"$`]/g, "\\$&")}"`);
   }
-  const m = /^=> (.*)$/m.exec(out);
-  if (!m) {
+  const value = evalResult(out);
+  if (!value.startsWith("=> ")) {
     throw new Error(`evalFn(${fn.name || "anonymous"}) failed in the renderer: ${out}`);
   }
-  return (JSON.parse(m[1]) as { v: R }).v;
+  return (JSON.parse(value.slice(3)) as { v: R }).v;
+}
+
+/**
+ * An eval's output from its result on. The real CLI relays the page's console
+ * output during the eval AHEAD of the result ("[error] ...\n=> ..."); the
+ * bridge never did. A result can span lines (the CLI indents objects), so this
+ * keeps everything from the first "=> " / "Error:" line.
+ */
+function evalResult(out: string): string {
+  const lines = out.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("=> ") || l === "=>" || l.startsWith("Error:"));
+  return at <= 0 ? out : lines.slice(at).join("\n");
 }
 
 /**
@@ -1014,26 +1095,55 @@ test("toggling to markdown view and back restores the board", () => {
  */
 function waitForMobile(on: boolean): void {
   waitUntil(
-    () => evalFn(() => ({
+    () => evalFn((id: string) => ({
       mobile: document.body.classList.contains("is-mobile"),
       ready: app.workspace.layoutReady,
-    })),
-    (s) => s.mobile === on && s.ready,
+      plugin: !!(app as unknown as AppInternals).plugins.plugins[id],
+    }), PLUGIN_ID),
+    (s) => s.mobile === on && s.ready && s.plugin,
     15000
   );
 }
 
+/**
+ * Turn mobile emulation on or off, and wait until the renderer is back in that
+ * mode. `app.emulateMobile(on)` sets (it does not toggle) a localStorage flag
+ * and then reloads the page.
+ *
+ * Live: as before. The bridge's poller dies with the page, so the call is
+ * announced with bridgeExpectReload(). The flag is the live app's own, shared
+ * with the owner's real vault, which is why these tests belong in the sandbox.
+ *
+ * Sandbox: there is no bridge, and a CLI eval whose renderer reloads under it
+ * may get no reply, so cli() would sit out its timeout and then retry. The
+ * call is therefore scheduled for after the eval has replied, and skipped when
+ * the page is already in the requested mode, so a retried or repeated call can
+ * only re-set the same mode, never undo it. The flag lands in the sandbox's
+ * own --user-data-dir.
+ */
+function setMobile(on: boolean): void {
+  if (SANDBOX) {
+    evalFn((want: boolean) => {
+      if (document.body.classList.contains("is-mobile") === want) return false;
+      setTimeout(() => (app as unknown as AppInternals).emulateMobile(want), 0);
+      return true;
+    }, on);
+  } else {
+    bridgeExpectReload();
+    evaluate(`app.emulateMobile(${on})`);
+  }
+  waitForMobile(on);
+}
+
 test("mobile mode: lanes do not extend past board bottom", () => {
   createBoard();
-  // emulateMobile ends in window.location.reload(), which takes the bridge's
-  // poller with it. Announced, so the call gives up in 3s instead of sitting
-  // out the 15s ceiling waiting for a reply that died with the page.
-  bridgeExpectReload();
-  evaluate("app.emulateMobile(true)");
+  setMobile(true);
   try {
-    waitForMobile(true);
     // Reload plugin so mobile styles take effect on the view
     cli("plugin:reload id=minimalist-kanban");
+    // Emulated mobile restores its own saved layout (workspace-mobile.json),
+    // which in a fresh sandbox has no board open at all.
+    showInHostLeaf(TEST_PATH);
     waitForDom(".kb-lane", "3", 8000);
 
     const { laneBtm, boardBtm } = evalFn(() => {
@@ -1056,10 +1166,9 @@ test("mobile mode: lanes do not extend past board bottom", () => {
     // Mobile emulation is process-wide. Leaving it on when the assertion above
     // fails would put every later test in mobile layout, so restore it here
     // rather than at the end of the happy path.
-    bridgeExpectReload();
-    evaluate("app.emulateMobile(false)");
-    waitForMobile(false);
+    setMobile(false);
     cli("plugin:reload id=minimalist-kanban");
+    showInHostLeaf(TEST_PATH);
     waitForDom(".kb-lane", "3", 8000);
   }
 });
@@ -1751,10 +1860,8 @@ test("external change: an inline card edit cut off by a remount cannot revert th
 // recreated at the start of every run; the actions board would be deleted.
 test("external change: mobile layout keeps the half-typed card too", () => {
   createBoard();
-  bridgeExpectReload();
-  evaluate("app.emulateMobile(true)");
+  setMobile(true);
   try {
-    waitForMobile(true);
     cli("plugin:reload id=minimalist-kanban");
     showInHostLeaf(TEST_PATH);
     waitForDom(".kb-lane", "3", 8000);
@@ -1763,9 +1870,7 @@ test("external change: mobile layout keeps the half-typed card too", () => {
     waitFor('dev:dom selector=".kb-item-title" text all', (o) => o.includes("remote card"), 5000);
     assert.deepEqual(draftState(), { probe: true, value: "half-typed", drafts: 0 });
   } finally {
-    bridgeExpectReload();
-    evaluate("app.emulateMobile(false)");
-    waitForMobile(false);
+    setMobile(false);
     cli("plugin:reload id=minimalist-kanban");
   }
 });

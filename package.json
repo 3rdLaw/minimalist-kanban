@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "npx tsx tests/e2e/sanity.e2e.ts"
+    "test:e2e": "npx tsx tests/e2e/sanity.e2e.ts",
+    "test:e2e:live": "E2E_TARGET=live npx tsx tests/e2e/sanity.e2e.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
@@ -31,6 +32,7 @@
     "globals": "^17.13.0",
     "jsdom": "^31.0.1",
     "obsidian": "^1.14.4",
+    "obsidian-launcher": "^3.5.0",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.7",
     "svelte-preprocess": "^6.0.5",

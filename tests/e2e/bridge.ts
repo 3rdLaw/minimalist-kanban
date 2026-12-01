@@ -6,9 +6,10 @@
  * single-instance IPC, then exits. Two costs follow from that, and both are
  * severe:
  *
- *   - The launch takes ~770ms cold, ~550ms amortised in a warm run. A kanban
- *     run makes 324 calls and took 2m50s; a fleet-tables run makes 974 and took
- *     8m59s — i.e. nearly the whole suite runtime was startup, not testing.
+ *   - The launch takes ~770ms cold, ~550ms amortised in a warm run. When
+ *     this was written (historical figures, before the bridge), a kanban run
+ *     made 324 calls and took 2m50s, and a fleet-tables run made 974 and took
+ *     8m59s — nearly the whole suite runtime was startup, not testing.
  *   - The launching instance takes focus before it quits. Measured: with
  *     Obsidian focused, `obsidian tabs` fires a window `blur` and hasFocus goes
  *     false. Hundreds of those per run is the window-raising that makes the
@@ -32,6 +33,11 @@
  *
  * Every failure path falls back to the CLI, so the bridge can only make the
  * suite faster, never less able to run. `E2E_NO_BRIDGE=1` forces the old path.
+ *
+ * Which CLI: `initBridge(vault, { cli, env })` takes the command prefix and
+ * environment of the target (obsidian-target.ts). Against a sandbox the CLI
+ * is a socket client that launches nothing, so the suite passes
+ * `{ disabled: true }` and every command goes straight to it.
  */
 
 import { execSync } from "child_process";
@@ -59,17 +65,52 @@ let outPath = "";
 /** Set by bridgeExpectReload() — consumed by the next bridged command. */
 let expectReload = false;
 let vaultName = "";
+/** Shell prefix that runs the target's CLI, and its environment. */
+let cliPrefix = "obsidian";
+let cliEnv: NodeJS.ProcessEnv = process.env;
 let seq = 0;
 let installed = false;
+let preinstalled = false;
+let pluginCommands = false;
 /** Set once the bridge has failed; from then on every call takes the CLI path. */
 let givenUp = Boolean(process.env.E2E_NO_BRIDGE);
 
 /** Kinds to leave on the CLI path, for bisecting a behaviour change. */
 const SKIP = (process.env.E2E_BRIDGE_SKIP ?? "").split(",").map((s) => s.trim());
 
-export function initBridge(vault: string): void {
+export interface BridgeOptions {
+  /** CLI command prefix (default `obsidian`); `vault="..." eval ...` is appended. */
+  cli?: string;
+  /** Environment for that CLI (default: this process's). */
+  env?: NodeJS.ProcessEnv;
+  /** Request/reply folder (default ~/.cache/obsidian-e2e/<vault>). */
+  dir?: string;
+  /** Never bridge; every command takes the CLI. */
+  disabled?: boolean;
+  /**
+   * The poller is already running (started by a bootstrap plugin, see
+   * bridgePollerSource): there is no CLI to install it with, nor to reinstall.
+   */
+  preinstalled?: boolean;
+  /**
+   * Also carry `plugin:reload|enable|disable id=...` and `plugins:enabled`.
+   * Only for a target without a CLI: where a CLI exists these stay on it (see
+   * parse()). The poller replicates the CLI's own handlers for a community
+   * plugin, read from Obsidian 1.12.7's app.js, including `loadManifests()`
+   * between disable and enable in a reload.
+   */
+  pluginCommands?: boolean;
+}
+
+export function initBridge(vault: string, opts: BridgeOptions = {}): void {
   vaultName = vault;
-  dir = path.join(os.homedir(), ".cache", "obsidian-e2e", vault);
+  cliPrefix = opts.cli ?? "obsidian";
+  cliEnv = opts.env ?? process.env;
+  if (opts.disabled) givenUp = true;
+  preinstalled = Boolean(opts.preinstalled);
+  installed = preinstalled;
+  pluginCommands = Boolean(opts.pluginCommands);
+  dir = opts.dir ?? path.join(os.homedir(), ".cache", "obsidian-e2e", vault);
   inPath = path.join(dir, "in.json");
   outPath = path.join(dir, "out.json");
 }
@@ -103,10 +144,10 @@ export function nap(ms: number): void {
  * Written with single quotes throughout: it gets embedded in a double-quoted
  * shell argument, and staying clear of `"` keeps that escaping trivial.
  */
-function pollerSource(): string {
+function pollerSource(inFile = inPath, outFile = outPath): string {
   return `(() => {
   const fs = require('fs');
-  const IN = '${inPath}', OUT = '${outPath}';
+  const IN = '${inFile}', OUT = '${outFile}';
   if (window.__e2eBridge) clearInterval(window.__e2eBridge);
   window.__e2eSeen = null;
   const reply = (id, out) => {
@@ -163,6 +204,30 @@ function pollerSource(): string {
           await app.workspace.getLeaf(false).openFile(f);
           out = 'Opened: ' + req.path;
         }
+      } else if (req.kind === 'plugin') {
+        // As the CLI's plugin:* handlers do it for a community plugin.
+        const p = app.plugins, id = req.targetId;
+        if (!p.manifests[id]) {
+          out = 'Error: Plugin ' + JSON.stringify(id) + ' not found. Use "plugins" to list available plugins.';
+        } else if (req.action === 'reload') {
+          if (!p.enabledPlugins.has(id)) out = 'Error: Plugin ' + JSON.stringify(id) + ' is not enabled.';
+          else {
+            await p.disablePlugin(id);
+            await p.loadManifests();
+            out = (await p.enablePlugin(id)) ? 'Reloaded: ' + id : 'Error: Failed to reload: ' + id;
+          }
+        } else if (req.action === 'enable') {
+          if (p.enabledPlugins.has(id)) out = 'Error: Plugin ' + JSON.stringify(id) + ' is already enabled.';
+          else out = (await p.enablePluginAndSave(id)) ? 'Enabled: ' + id : 'Error: Failed to enable: ' + id;
+        } else {
+          if (!p.enabledPlugins.has(id)) out = 'Error: Plugin ' + JSON.stringify(id) + ' is already disabled.';
+          else { await p.disablePluginAndSave(id); out = 'Disabled: ' + id; }
+        }
+      } else if (req.kind === 'plugins') {
+        // plugins:enabled — core and community ids, sorted, one per line.
+        const core = (app.internalPlugins && app.internalPlugins.getEnabledPlugins
+          ? app.internalPlugins.getEnabledPlugins() : []).map((x) => x.instance.id);
+        out = core.concat(Array.from(app.plugins.enabledPlugins)).sort().join('\\n');
       } else if (req.kind === 'command') {
         out = app.commands.executeCommandById(req.targetId)
           ? 'Executed: ' + req.targetId
@@ -211,9 +276,10 @@ function install(): boolean {
       fs.rmSync(outPath, { force: true });
       fs.rmSync(inPath, { force: true });
       const code = pollerSource().replace(/"/g, '\\"');
-      const out = execSync(`obsidian vault="${vaultName}" eval code="${code}"`, {
+      const out = execSync(`${cliPrefix} vault="${vaultName}" eval code="${code}"`, {
         encoding: "utf-8",
         timeout: 20_000,
+        env: cliEnv,
       });
       if (out.includes("bridge-up")) {
         installed = true;
@@ -227,7 +293,9 @@ function install(): boolean {
 }
 
 interface Request {
-  kind: "eval" | "dom" | "read" | "create" | "delete" | "open" | "command";
+  kind: "eval" | "dom" | "read" | "create" | "delete" | "open" | "command" | "plugin" | "plugins";
+  /** For kind "plugin". */
+  action?: "reload" | "enable" | "disable";
   code?: string;
   selector?: string;
   mode?: string;
@@ -293,6 +361,12 @@ function parse(cmd: string): Request | null {
   // and the shell strips the quotes before the CLI sees them. Matching \S+
   // kept them, so executeCommandById('"...:toggle-kanban-view"') returned
   // false and the toggle silently never happened.
+  if (pluginCommands) {
+    const pl = /^plugin:(reload|enable|disable) id="?([^"\s]+)"?$/.exec(cmd);
+    if (pl) return { kind: "plugin", action: pl[1] as "reload" | "enable" | "disable", targetId: pl[2] };
+    if (cmd === "plugins:enabled") return { kind: "plugins" };
+  }
+
   const cm = /^command id="?([^"\s]+)"?$/.exec(cmd);
   if (cm) return { kind: "command", targetId: cm[1] };
 
@@ -334,7 +408,7 @@ function bridgeSend(req: Request, resent = false): string | null {
   // E2E_BRIDGE_SKIP="open,plugin" sends those kinds down the CLI path instead,
   // which is how you find out whether a bridged command changed behaviour.
   if (SKIP.includes(req.kind)) return null;
-  if (!installed && !install()) {
+  if (!installed && (preinstalled || !install())) {
     givenUp = true;
     return null;
   }
@@ -380,7 +454,7 @@ function bridgeSend(req: Request, resent = false): string | null {
   // reloaded it without saying so. Reinstall once; if even that fails, hand
   // everything back to the CLI for the rest of the run.
   installed = false;
-  if (!install()) {
+  if (preinstalled || !install()) {
     givenUp = true;
     return null;
   }
@@ -394,11 +468,41 @@ export function stopBridge(): void {
   if (!installed) return;
   try {
     execSync(
-      `obsidian vault="${vaultName}" eval code="clearInterval(window.__e2eBridge); window.__e2eBridge = null; 'stopped'"`,
-      { encoding: "utf-8", timeout: 10_000 }
+      `${cliPrefix} vault="${vaultName}" eval code="clearInterval(window.__e2eBridge); window.__e2eBridge = null; 'stopped'"`,
+      { encoding: "utf-8", timeout: 10_000, env: cliEnv }
     );
   } catch {
     /* leaving it running costs one idle timer */
   }
   installed = false;
+}
+
+/**
+ * Source for an Obsidian plugin that starts the poller itself, for a target
+ * with no CLI to install it through (Obsidian before 1.12.7). The plugin
+ * waits for the layout and for `waitForPlugin` to load, then writes
+ * `<dir>/ready.json` ({ plugins }) so the host knows it can start.
+ */
+export function bridgeBootstrapPlugin(dir: string, waitForPlugin: string): { manifest: string; main: string } {
+  const poller = pollerSource(path.join(dir, "in.json"), path.join(dir, "out.json"));
+  const ready = path.join(dir, "ready.json");
+  const main = `const { Plugin } = require('obsidian');
+module.exports = class E2EBridgeBootstrap extends Plugin {
+  onload() {
+    this.app.workspace.onLayoutReady(() => {
+      (0, eval)(${JSON.stringify(poller)});
+      const t = setInterval(() => {
+        if (!app.plugins.plugins[${JSON.stringify(waitForPlugin)}]) return;
+        clearInterval(t);
+        require('fs').writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ plugins: Object.keys(app.plugins.plugins) }));
+      }, 50);
+    });
+  }
+};
+`;
+  const manifest = JSON.stringify({
+    id: "e2e-bridge-bootstrap", name: "E2E bridge bootstrap", version: "0.0.1",
+    minAppVersion: "0.15.0", description: "Test-only: starts the e2e bridge poller.", author: "e2e", isDesktopOnly: true,
+  }, null, 2);
+  return { manifest, main };
 }
