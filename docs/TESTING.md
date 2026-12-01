@@ -99,6 +99,18 @@ Two things routinely take longer than a fixed sleep, and both produce
 Both `link suggest:` tests were flaking on exactly this. They now poll via
 `ensureLinkTarget()` and `waitFor` instead of `sleep(1000)` / `sleep(500)`.
 
+`waitFor()` and `waitUntil()` poll every **40ms** (`POLL_MS`). A bridged call
+costs ~24ms, so the old 500ms interval mostly added dead time; dropping it, and
+replacing the fixed sleeps that were really waits with polls, took the run
+from 141s to 120s without breaking a test. A fast poll also makes a
+predicate that never really waited (pattern 8) lose its race sooner, which is
+the point. `sleep()` is left only for waits that are genuinely about time — the
+CLI retry backoff, and the two places that wait out a debounce to prove
+something does *not* happen — and each says so in a comment. Anything else
+that sleeps is waiting for a condition: find it and poll for it (`synthDrag`
+polls for SortableJS's `sortable-chosen`/`sortable-ghost` classes between its
+stages; `clickMenuItem()` polls for the menu item).
+
 ### 6. Reset UI state after every test
 
 `test()` runs `resetUiState()` in a `finally` — on pass as well as failure —
@@ -206,6 +218,66 @@ host leaf is showing can tear the leaf down, which is one source of the
 empty-view windows described above.
 
 ---
+
+## Running code in the page: `evalFn`
+
+Prefer `evalFn` to `evaluate()` for new code:
+
+```ts
+const lanes = evalFn(() =>
+  [...document.querySelectorAll(".kb-lane-title")].map((t) => t.textContent));
+evalFn((title: string, text: string) => { /* ... */ }, laneTitle, "half-typed");
+```
+
+It ships a real function to the renderer as source, with JSON args, and
+returns its JSON result, typed. The page code is therefore typechecked by
+`npm run check:tests` — `app` is declared with the real Obsidian `App` type and
+`document` is the DOM's — and needs no string concatenation or `\"` escaping.
+Reach Obsidian internals with a narrow cast (`app as unknown as AppInternals`),
+not `any`; casts vanish at compile time.
+
+- **The function must not close over anything in the test file.** Only its
+  source travels. Pass what it needs as arguments; arguments and the result
+  must survive JSON (no elements or functions).
+- **Synchronous only.** The eval transport drops a promise that takes real time
+  (the bridge reproduces the CLI here), so `evalFn` throws if the function
+  returns one. Start async work in one call and poll for its effect with
+  `waitUntil()`, as `externalEdit()` and the screenshot capture do.
+- **Nested functions work.** tsx/esbuild rewrites them into `__name(fn, "x")`
+  calls, which would be a ReferenceError in the page; the wrapper defines a
+  pass-through `__name`.
+- It uses the bridge's `bridgeEval()`, which takes the code as JSON and never
+  goes near a shell. Its CLI fallback escapes everything `sh` treats specially
+  inside double quotes (`\`, `"`, `$`, backtick) — unlike `evaluate()`, which
+  only escapes `"`, so `evaluate()` code must still avoid `$`, backticks and
+  `\"` in strings.
+
+Most of the suite still uses `evaluate()`; it works, and there is no need to
+convert it wholesale.
+
+## Failure artifacts
+
+When a test fails, `test()` captures the renderer **before** `resetUiState()`
+tidies it, and prints the path under the FAIL line:
+
+```
+~/.cache/obsidian-e2e/minimalist-kanban-vault/failures/<run-timestamp>/<test-slug>.json
+~/.cache/obsidian-e2e/minimalist-kanban-vault/failures/<run-timestamp>/<test-slug>.png
+```
+
+The JSON holds the error, the active leaf and every leaf (view type, file,
+visible), body classes, open `.modal`/`.menu`/`.notice`/`.kb-draft-notice`/
+`.kb-undo-notice` (count and trimmed text), the open editors with their values,
+the focused element, `document.hasFocus()`, and the visible `.kb-board`'s
+outerHTML capped at 20k characters. The PNG is a real screenshot from
+Electron's `webContents.capturePage()`, run inside the renderer: it reads the
+compositor, so it neither raises the window nor spawns a process. A minimised
+window yields an empty image, which is recorded in the JSON instead of
+written. The capture never throws; a part that fails records its error in the
+file.
+
+These are outside the vault on purpose and are never cleaned up by the suite;
+delete old run directories by hand.
 
 ## Typechecking the tests
 

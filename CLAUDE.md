@@ -50,6 +50,13 @@ isn't available, say so and don't report the e2e suite as passing.
   checkout or worktree, the suite exercises whichever build the registered
   vault points at, not necessarily yours.
 - Run one test with `E2E="<name substring>" npm run test:e2e`.
+- A failing test writes the renderer's state (JSON) and a screenshot (PNG) to
+  `~/.cache/obsidian-e2e/<vault>/failures/<run>/` and prints the path under
+  the FAIL line. Read those before re-running.
+- In new tests, run page code with `evalFn(fn, ...args)` rather than
+  `evaluate("...")`: it is typechecked and needs no escaping. Wait for
+  conditions with `waitFor`/`waitUntil` (they poll every 40ms), never a fixed
+  `sleep`. TESTING.md has the rules for both.
 - On Linux, the `obsidian` CLI must inherit the graphical session's
   environment (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`; on systemd,
   `systemctl --user show-environment` has the current values). Without it,
