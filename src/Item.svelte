@@ -3,6 +3,7 @@
   import { afterUpdate, onDestroy, onMount } from "svelte";
   import { LinkSuggest } from "./LinkSuggest";
   import { enterAddsNewline, isSubmitKey } from "./enterKey";
+  import { followKeyboard } from "./followKeyboard";
 
   export let item;
   export let settings;
@@ -159,28 +160,22 @@
         }
         linkSuggest = new LinkSuggest(app, filePath);
         linkSuggest.attach(editInput);
-        if (Platform.isMobile) followKeyboard(editInput.closest(".kb-item"));
+        if (Platform.isMobile) followCard(editInput.closest(".kb-item"));
       }
     }, 0);
   }
 
-  // On mobile the keyboard opens after the focus, and Obsidian shrinks the
-  // view for it some time later: 0.5s to 2.5s measured in the Android
-  // emulator. Whenever the card's list resizes while it is being edited,
-  // scroll the card back into view, rather than at guessed times that a slow
-  // keyboard outlasts. Following stops when the edit ends.
+  // On a phone, keep the card in view while the keyboard opens (see
+  // followKeyboard.ts). Following stops when the edit ends.
   let stopFollowing = null;
 
-  function followKeyboard(card) {
+  function followCard(card) {
     stopFollowing?.();
     const list = card?.closest(".kb-lane-items");
-    if (!card || !list || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (editing) card.scrollIntoView({ block: "nearest" });
-    });
-    observer.observe(list);
+    if (!card || !list) return;
+    const stop = followKeyboard(card, [list]);
     stopFollowing = () => {
-      observer.disconnect();
+      stop();
       stopFollowing = null;
     };
   }

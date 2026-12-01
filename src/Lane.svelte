@@ -6,6 +6,7 @@
   import { enterAddsNewline, isSubmitKey } from "./enterKey";
   import { onMount, tick } from "svelte";
   import { LinkSuggest } from "./LinkSuggest";
+  import { followKeyboard } from "./followKeyboard";
 
   export let lane;
   export let settings;
@@ -85,16 +86,21 @@
     if (addCardInput) linkSuggest.attach(addCardInput);
 
     return () => {
+      stopFollowing?.();
       sortableInstance?.destroy();
       linkSuggest?.destroy();
       laneMenu?.hide();
     };
   });
 
+  /** Stops keeping the add-card box in view; set while it has focus on a phone. */
+  let stopFollowing = null;
+
   // The add-card box grows with its text. Without a limit, a long text left
   // the list above it a sliver (14 lines squeezed it to 75px on a phone), so
   // the box stops at 40% of the board's height and scrolls from there,
-  // measured when it takes focus and on each input.
+  // measured when it takes focus, on each input and, on a phone, as Obsidian
+  // shrinks the board for the keyboard.
   const ADD_BOX_SHARE = 0.4;
 
   function capAddBox() {
@@ -108,6 +114,18 @@
   function handleAddFocus() {
     addFocused = true;
     capAddBox();
+    // Keep the box above the keyboard as the card editor is kept (see
+    // followKeyboard.ts): in landscape it is otherwise left under it.
+    if (Platform.isMobile && addCardInput) {
+      stopFollowing?.();
+      stopFollowing = followKeyboard(addCardInput, [itemsEl, addCardInput], capAddBox);
+    }
+  }
+
+  function handleAddBlur() {
+    addFocused = false;
+    stopFollowing?.();
+    stopFollowing = null;
   }
 
   function startEditTitle() {
@@ -262,7 +280,7 @@
         on:keydown={handleAddKeydown}
         on:input={capAddBox}
         on:focus={handleAddFocus}
-        on:blur={() => (addFocused = false)}
+        on:blur={handleAddBlur}
         placeholder="+ Add a card"
         data-draft-label="New card in {lane.title}"
         class="kb-add-item-input"

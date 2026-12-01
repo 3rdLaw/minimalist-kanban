@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from "vitest";
 import { render, fireEvent } from "@testing-library/svelte";
 import Lane from "../src/Lane.svelte";
-import { Menu } from "obsidian";
+import { Menu, Platform } from "obsidian";
 import SortableMock from "./mocks/sortablejs";
 
 const defaultSettings = {
@@ -331,6 +331,46 @@ describe("Lane", () => {
       oldIndex: 0,
       newIndex: 1,
     });
+  });
+
+  test("on mobile, keeps the focused add-card box in view while the list or the box resizes", async () => {
+    // In landscape the view does not shrink as far as the keyboard reaches;
+    // only scrolling the box into view brings it above the keyboard.
+    const observers: { cb: () => void; targets: Element[]; disconnected: boolean }[] = [];
+    class FakeResizeObserver {
+      rec: { cb: () => void; targets: Element[]; disconnected: boolean };
+      constructor(cb: () => void) {
+        this.rec = { cb, targets: [], disconnected: false };
+        observers.push(this.rec);
+      }
+      observe(el: Element) { this.rec.targets.push(el); }
+      disconnect() { this.rec.disconnected = true; }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    Platform.isMobile = true;
+    try {
+      const { container } = render(Lane, {
+        props: { lane: makeLane(), settings: defaultSettings, app: {}, viewComponent: null, filePath: "test.md", laneIndex: 0, laneCount: 1 },
+      });
+      const box = container.querySelector<HTMLTextAreaElement>(".kb-add-item-input")!;
+      await fireEvent.focus(box);
+
+      expect(observers).toHaveLength(1);
+      expect(observers[0].targets).toEqual([container.querySelector(".kb-lane-items"), box]);
+      observers[0].cb(); // the view shrinks for the keyboard
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts[0]).toBe(box);
+
+      await fireEvent.blur(box);
+      expect(observers[0].disconnected).toBe(true);
+    } finally {
+      Platform.isMobile = false;
+      Element.prototype.scrollIntoView = original;
+      vi.unstubAllGlobals();
+    }
   });
 
   test("caps the add-card box at a share of the board's height", async () => {

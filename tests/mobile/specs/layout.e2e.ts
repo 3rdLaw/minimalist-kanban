@@ -1,5 +1,5 @@
 import { browser } from "@wdio/globals";
-import { before, beforeEach, afterEach, describe, it } from "mocha";
+import { before, beforeEach, afterEach, after, describe, it } from "mocha";
 import assert from "node:assert/strict";
 import { obsidianPage } from "wdio-obsidian-service";
 import {
@@ -7,6 +7,7 @@ import {
   dismissDraftNotices,
   dismissKeyboard,
   inLane,
+  keyboardDown,
   keyboardUp,
   openBoard,
   screenshot,
@@ -14,8 +15,9 @@ import {
   type Rect,
 } from "./helpers";
 
-// Layout on a phone that the other specs do not reach: an add-card box that
-// grows.
+// Layout on a phone that the other specs do not reach: landscape with the
+// keyboard up, and an add-card box that grows. Runs in its own session
+// because it turns the screen.
 
 const PLUGIN = "minimalist-kanban";
 
@@ -33,6 +35,19 @@ async function setSetting(key: string, value: boolean): Promise<void> {
     key,
     value,
   );
+}
+
+async function setOrientation(o: "PORTRAIT" | "LANDSCAPE"): Promise<void> {
+  await browser.setOrientation(o);
+  await browser.waitUntil(
+    async () => {
+      const { w, h } = await browser.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
+      return o === "LANDSCAPE" ? w > h : h > w;
+    },
+    { timeout: 10_000, interval: 250, timeoutMsg: `the screen did not turn ${o.toLowerCase()}` },
+  );
+  // Obsidian lays the workspace out again after the resize.
+  await browser.pause(1000);
 }
 
 /** Sets a textarea's text the way typing does (one input event) and keeps focus on it. */
@@ -110,6 +125,44 @@ describe("Layout on an Android phone", function () {
     await dismissDraftNotices().catch(() => {});
     await dismissKeyboard().catch(() => {});
     await setSetting("mobileEnterNewline", false).catch(() => {});
+    await setOrientation("PORTRAIT").catch(() => {});
+  });
+
+  after(async function () {
+    await setOrientation("PORTRAIT").catch(() => {});
+  });
+
+  it("landscape: the add-card box under a full list is above the keyboard and below the header", async function () {
+    await setOrientation("LANDSCAPE");
+    await openBoard(LONG, 3);
+    await keyboardDown();
+    await tap(await inLane(0, ".kb-add-item-input"));
+    await keyboardUp();
+    // The view shrinks for the keyboard some time after the focus; give the
+    // box as long as the card editor gets (keyboard.e2e.ts) to settle.
+    let s!: Seen;
+    let visible = false;
+    await browser
+      .waitUntil(
+        async () => {
+          s = await seen(".kb-test-leaf .kb-add-item-input");
+          const top = s.header ? s.header.bottom : 0;
+          // 2px: the box's bottom edge lands within a pixel of the keyboard's
+          // top, which Obsidian reports fractionally (keyboard top 150.67,
+          // the shrunk view's bottom 151).
+          visible = s.el.top >= top - 1 && s.el.bottom <= s.innerHeight - s.keyboardHeight + 2;
+          return visible;
+        },
+        { timeout: 6000, interval: 250 },
+      )
+      .catch(() => {});
+    await screenshot("landscape-add-box-keyboard");
+    console.log("landscape add box:", JSON.stringify(s));
+    assert.ok(
+      visible,
+      `add-card box at ${s.el.top.toFixed(0)}..${s.el.bottom.toFixed(0)}, header bottom ` +
+        `${s.header?.bottom.toFixed(0)}, keyboard top ${(s.innerHeight - s.keyboardHeight).toFixed(0)}`,
+    );
   });
 
   it("the add-card box stops growing and scrolls, leaving the list room", async function () {

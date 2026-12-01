@@ -29,6 +29,10 @@ These rules live in `styles.css`, scoped to `.is-mobile`. `.view-content` is the
 - The `VirtualKeyboard` API (`navigator.virtualKeyboard`) is available in Obsidian's Android WebView but was not needed for this fix
 - Desktop mobile emulation (`app.emulateMobile(true)`) does **not** replicate the keyboard resize behavior. The real Android app in an emulator does (`npm run test:mobile`, [MOBILE-E2E.md](MOBILE-E2E.md)): verify keyboard and touch changes there. A physical phone is still needed for iOS and for anything device-specific (a particular keyboard's height, a newer WebView than the emulator image's)
 
+### Landscape
+
+In landscape on a phone (emulator, Obsidian 1.15.1: screen 412 CSS px tall, Gboard 261px) Obsidian caps `.app-container` at 151px with the keyboard up, but the board's `.view-content` only shrinks from 336px to 273px, so its lower part stays under the keyboard; a Markdown note's `.view-content` follows the leaf. Why the board's does not is not established. Blocking the `focusin` scroll reset below, `overflow: hidden`, and `min-height: 0` on the view each changed nothing (tried in an exploratory pass). What brings an input above the keyboard there is `scrollIntoView({ block: "nearest" })`, which scrolls the leaf: the card editor and the add-card box both do it whenever their list resizes while they have focus (`followKeyboard.ts`; Android test 31). The side effect is that the lists slide up under Obsidian's floating view header while the keyboard is up.
+
 ### Phone-specific padding
 
 On phones, Obsidian renders floating navigation icons at the bottom of the viewport (`.mobile-navbar`). `.is-phone .kb-board` has `padding-bottom: 64px` to keep lane content above them. Measured on the emulator (Obsidian 1.15.1, Pixel 6 size, keyboard down): the navbar's top is at y=841 CSS px and the add-card box under a full list ends at y=838, so the clearance is 3px. Without the padding the box ends at y=886, under the navbar, and its taps land on the navbar's buttons (the Android suite checks this; `MOBILE_MUTATION=no-phone-padding` proves it can fail).
