@@ -99,14 +99,18 @@ what happens on Home is in docs/MOBILE.md, "Saving when the app goes to the
 background")
 
 28. A card added just before Home survives the app being killed 5s later.
-29. The same, killed 1s after Home (inside the ~2s save debounce, after the
-    `visibilitychange` on which the plugin saves). Kept in 10 of 10 runs with
-    that save and in 9 of 10 without it (Obsidian 1.15.1 saves at the same
-    moment itself); with Obsidian's own save masked, as on older versions,
-    10 of 10 against 0 of 10. The margin is narrow: the write finished
-    34-984ms before the kill.
-30. **Quarantined**: the same, killed 300ms after Home, before Android
-    reports the app stopped. Lost in 9 of 10 runs with or without the save.
+29. The same, killed 1s after Home (inside the ~2s save debounce; the
+    plugin saves on Capacitor's `pause`, which comes as Home is pressed, and
+    again, finding nothing left, on `visibilitychange`). Kept in 10 of 10
+    runs on the default image and 10 of 10 on an Android 17 / WebView 145
+    image. With the save on `visibilitychange` only it was kept 10 of 10 on
+    the default image but lost in 5 of 11 on the Android 17 one, where
+    `visibilitychange` comes 1.8-2s after Home.
+30. **Quarantined**: the same, killed 300ms after Home. With the save on
+    `pause`, kept in 9 of 10 runs on the default image (the lost one was
+    killed 1381ms after the Home key was sent; why it was lost was not
+    established) and 10 of 10 on the Android 17 image. Before that save it
+    was lost in 9 of 10 runs, the kill landing before `visibilitychange`.
 
 ### Expected failures, quarantine and mutations
 
@@ -118,9 +122,10 @@ background")
   remove the wrapper. Any other error (a timeout in setup) still fails.
 - **Quarantine**: quarantined tests are listed as pending and only run with
   `MOBILE_QUARANTINE=1 npm run test:mobile`. One is: 30 (killed 300ms after
-  Home). Test 27 (Enter while Gboard is still composing) was quarantined
-  while it tapped the keys by screen position, and was released once it found
-  them through UiAutomator. Test 29, killed 1s
+  Home), which the save on `pause` brought from 1 of 10 kept to 9 of 10 on
+  the default image, not yet enough to gate on. Test 27 (Enter while Gboard
+  is still composing) was quarantined while it tapped the keys by screen
+  position, and was released once it found them through UiAutomator. Test 29, killed 1s
   after Home, was quarantined after losing the card in 1 of 4 runs and was
   released once the plugin saved on `visibilitychange`.
 - **Mutations**: `MOBILE_MUTATION=<name>` injects known-bad CSS from the test

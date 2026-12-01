@@ -56,6 +56,12 @@ export default class KanbanBoardPlugin extends Plugin {
     this.registerDomEvent(doc, "visibilitychange", () => {
       if (doc.visibilityState === "hidden") this.saveBoardsNow();
     });
+    // On Android, Capacitor dispatches `pause` on the document as the app
+    // leaves the foreground (the Activity's onPause), 0.4-1.3s before the
+    // WebView reports it hidden (measured in the emulator); a kill in
+    // between would lose the change. Save then too: the hidden that follows
+    // finds nothing pending. The event never fires on desktop.
+    this.registerDomEvent(doc, "pause" as keyof DocumentEventMap, () => this.saveBoardsNow());
     this.registerEvent(
       this.app.workspace.on("layout-change", () => this.injectToggleButtons())
     );

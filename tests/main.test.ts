@@ -413,18 +413,20 @@ describe("saving when the app goes to the background", () => {
     return view;
   }
 
-  /** Loads the plugin with `views` open; returns its visibilitychange handler. */
-  async function load(views: KanbanView[]) {
+  /** Loads the plugin with `views` open; returns its handler for `event` on the document. */
+  async function load(views: KanbanView[], event = "visibilitychange") {
     const app = makeApp();
     app.workspace.getLeavesOfType.mockImplementation((type: string) =>
       type === KANBAN_VIEW_TYPE ? views.map((view) => ({ view })) : []
     );
     const { plugin } = await makePlugin(app, { load: true });
-    const call = ((plugin as any).registerDomEvent as ReturnType<typeof vi.fn>).mock.calls.find(
-      ([el, type]) => el === document && type === "visibilitychange"
-    );
-    expect(call).toBeDefined();
-    return call![2] as () => void;
+    const calls = ((plugin as any).registerDomEvent as ReturnType<typeof vi.fn>).mock.calls;
+    const handler = (type: string) => {
+      const call = calls.find(([el, t]) => el === document && t === type);
+      expect(call).toBeDefined();
+      return call![2] as () => void;
+    };
+    return Object.assign(handler(event), { on: handler });
   }
 
   let visibility: DocumentVisibilityState = "visible";
@@ -480,5 +482,32 @@ describe("saving when the app goes to the background", () => {
     visibility = "hidden";
     onVisibility();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  test("Android's pause writes a board with an unsaved change at once", async () => {
+    const view = boardView();
+    await fireEvent.click(view.contentEl.querySelector(".kb-add-lane-btn")!);
+    const onPause = await load([view], "pause");
+    // Capacitor's pause comes while the document still reports visible.
+    onPause();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.instances[0]).toBe(view);
+  });
+
+  test("pause writes nothing for a board without unsaved changes", async () => {
+    const onPause = await load([boardView()], "pause");
+    onPause();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  test("hidden after pause writes nothing more", async () => {
+    const view = boardView();
+    await fireEvent.click(view.contentEl.querySelector(".kb-add-lane-btn")!);
+    const onPause = await load([view], "pause");
+    const onVisibility = onPause.on("visibilitychange");
+    onPause();
+    visibility = "hidden";
+    onVisibility();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });

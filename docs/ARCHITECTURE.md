@@ -28,7 +28,7 @@ When a kanban file is opened:
 
 Data flows one way: user action → callback prop (`onItemAdd`, `onLaneMove`, …) → Board handler → mutate `board` → `save()` → `onChange` callback → `KanbanView.requestSave()` → `TextFileView` writes Markdown to disk.
 
-`requestSave()` is debounced by 2s. When the app goes to the background (`visibilitychange` to `hidden`), the plugin saves every open board with a change still waiting for it at once, because Android may kill a background app before the debounce runs out; see [MOBILE.md](MOBILE.md), "Saving when the app goes to the background".
+`requestSave()` is debounced by 2s. When the app goes to the background (Capacitor's `pause` on Android, or `visibilitychange` to `hidden`), the plugin saves every open board with a change still waiting for it at once, because Android may kill a background app before the debounce runs out; see [MOBILE.md](MOBILE.md), "Saving when the app goes to the background".
 
 Changes from outside the view — Obsidian Sync, another device, another pane editing the same file — come back in through `setViewData(data, false)`. See design constraint 7.
 
