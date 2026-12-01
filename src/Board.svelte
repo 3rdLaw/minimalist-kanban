@@ -6,6 +6,7 @@
   import { onDestroy, onMount } from "svelte";
   import { generateId } from "./types";
   import { setChecked } from "./parser";
+  import { availablePath } from "./paths";
 
   export let board;
   export let settings;
@@ -521,12 +522,7 @@
     const folder = filePath.includes("/")
       ? filePath.substring(0, filePath.lastIndexOf("/"))
       : "";
-    let fullPath = folder ? `${folder}/${name}.md` : `${name}.md`;
-    let n = 1;
-    while (app.vault.getAbstractFileByPath(fullPath)) {
-      fullPath = folder ? `${folder}/${name} ${n}.md` : `${name} ${n}.md`;
-      n++;
-    }
+    const fullPath = availablePath(app.vault, folder, name);
 
     // The card becomes a link, so the note keeps everything the filename
     // couldn't: further lines, tags, links. A card that is just the name adds

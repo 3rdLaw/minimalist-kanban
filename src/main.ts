@@ -2,6 +2,7 @@ import { Plugin, WorkspaceLeaf, TFile, MarkdownView, setIcon, ViewState } from "
 import { around } from "monkey-around";
 import { KanbanView, KANBAN_VIEW_TYPE } from "./KanbanView";
 import { KBSettingTab, DEFAULT_SETTINGS } from "./settings";
+import { availablePath } from "./paths";
 import type { KBSettings } from "./settings";
 
 export default class KanbanBoardPlugin extends Plugin {
@@ -238,15 +239,11 @@ export default class KanbanBoardPlugin extends Plugin {
 
     // Respect the user's "default location for new notes" setting
     const folder = this.app.fileManager.getNewFileParent("");
-    const prefix =
-      folder.path === "/" || folder.path === "" ? "" : `${folder.path}/`;
-
-    let name = `${prefix}Kanban Board.md`;
-    let counter = 1;
-    while (this.app.vault.getAbstractFileByPath(name)) {
-      name = `${prefix}Kanban Board ${counter}.md`;
-      counter++;
-    }
+    const name = availablePath(
+      this.app.vault,
+      folder.path === "/" ? "" : folder.path,
+      "Kanban Board"
+    );
 
     const file = await this.app.vault.create(name, content);
     const leaf = this.app.workspace.getLeaf(false);

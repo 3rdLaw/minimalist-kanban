@@ -360,6 +360,7 @@ describe("KanbanView", () => {
         vault: {
           create: vi.fn(() => new Promise((r) => { resolveCreate = r; })),
           getAbstractFileByPath: vi.fn().mockReturnValue(null),
+          getAllLoadedFiles: vi.fn().mockReturnValue([]),
         },
         workspace: { getLeaf: vi.fn().mockReturnValue({ openFile: vi.fn().mockResolvedValue(undefined) }) },
         fileManager: { generateMarkdownLink: vi.fn().mockReturnValue("[[Task B]]") },
@@ -383,6 +384,7 @@ describe("KanbanView", () => {
         vault: {
           create: vi.fn().mockResolvedValue({ path: "Task A.md" }),
           getAbstractFileByPath: vi.fn().mockReturnValue(null),
+          getAllLoadedFiles: vi.fn().mockReturnValue([]),
         },
         workspace: { getLeaf: vi.fn().mockReturnValue({ openFile: vi.fn().mockResolvedValue(undefined) }) },
         fileManager: { generateMarkdownLink: vi.fn().mockReturnValue("[[Task A]]") },

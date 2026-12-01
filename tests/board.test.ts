@@ -18,6 +18,7 @@ function makeApp() {
     vault: {
       create: vi.fn().mockResolvedValue({ path: "New Note.md" }),
       getAbstractFileByPath: vi.fn().mockReturnValue(null),
+      getAllLoadedFiles: vi.fn().mockReturnValue([]),
     },
     workspace: {
       getLeaf: vi.fn().mockReturnValue({
@@ -438,6 +439,15 @@ describe("newNoteFromCard filename sanitization", () => {
   test("falls back to 'Untitled' for empty sanitized titles", async () => {
     const app = await triggerNewNote("///***");
     expect(app.vault.create.mock.calls[0][0]).toBe("Untitled.md");
+  });
+
+  test("a note whose name differs only in case counts as taken", async () => {
+    const app = makeApp();
+    // Case-sensitive lookups miss it, as on a case-insensitive file system
+    // where creating "one.md" next to "One.md" then fails.
+    app.vault.getAllLoadedFiles.mockReturnValue([{ path: "deep/One.md" }, { path: "deep/ONE 1.md" }]);
+    await triggerNewNote("one", "deep/Kanban.md", app);
+    expect(app.vault.create.mock.calls[0][0]).toBe("deep/one 2.md");
   });
 
   test("places note in same folder as kanban file", async () => {

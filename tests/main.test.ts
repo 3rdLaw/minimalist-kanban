@@ -21,6 +21,7 @@ function makeApp() {
     },
     vault: {
       getAbstractFileByPath: vi.fn().mockReturnValue(null),
+      getAllLoadedFiles: vi.fn().mockReturnValue([] as { path: string }[]),
       cachedRead: vi.fn().mockResolvedValue(""),
       create: vi.fn(async (path: string, _content?: string) => tfile(path)),
     },
@@ -334,6 +335,15 @@ describe("createNewBoard", () => {
     await plugin.createNewBoard();
 
     expect(app.vault.create.mock.calls[0][0]).toBe("Kanban Board 2.md");
+  });
+
+  test("a board whose name differs only in case counts as taken", async () => {
+    const { plugin, app } = await makePlugin();
+    app.vault.getAllLoadedFiles.mockReturnValue([{ path: "kanban board.md" }]);
+
+    await plugin.createNewBoard();
+
+    expect(app.vault.create.mock.calls[0][0]).toBe("Kanban Board 1.md");
   });
 
   test("respects the user's default new-file folder", async () => {
