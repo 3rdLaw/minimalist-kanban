@@ -1505,6 +1505,19 @@ test("layout: a card editor that grows past the bottom of its list stays in view
   assert.ok(st.card && st.list && st.card.top >= st.list.top, `editor above the list: ${JSON.stringify(st)}`);
 });
 
+test("layout: the add-card box stops growing and scrolls, leaving the list room", () => {
+  setupLayoutBoard();
+  const start = longListState();
+  typeInto(".kb-lane:nth-child(3) .kb-add-item-input", "X" + "\nline".repeat(30));
+  const st = waitUntil(longListState, (x) => x.boxScrolls, 2000);
+  const lane = st.lane!.bottom - st.lane!.top;
+  const box = st.box!.bottom - st.box!.top;
+  const list = st.list!.bottom - st.list!.top;
+  const msg = JSON.stringify({ start, st, lane, box, list });
+  assert.ok(box <= lane * 0.5, `the box takes more than half the list: ${msg}`);
+  assert.ok(list >= lane * 0.3, `the cards are squeezed: ${msg}`);
+});
+
 // ── Mobile: lanes stay within viewport ──────────────────
 
 /**

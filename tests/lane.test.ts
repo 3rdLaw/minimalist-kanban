@@ -332,4 +332,20 @@ describe("Lane", () => {
       newIndex: 1,
     });
   });
+
+  test("caps the add-card box at a share of the board's height", async () => {
+    const { container } = render(Lane, {
+      props: { lane: makeLane(), settings: defaultSettings, app: {}, viewComponent: null, filePath: "test.md", laneIndex: 0, laneCount: 1 },
+    });
+    // jsdom has no layout: give the board a height to measure.
+    const board = document.createElement("div");
+    board.className = "kb-board";
+    Object.defineProperty(board, "clientHeight", { value: 500 });
+    container.parentNode!.insertBefore(board, container);
+    board.appendChild(container);
+    const box = container.querySelector<HTMLTextAreaElement>(".kb-add-item-input")!;
+    await fireEvent.focus(box);
+    expect(box.style.getPropertyValue("--kb-add-max-height")).toBe("200px");
+    board.remove();
+  });
 });

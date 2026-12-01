@@ -91,6 +91,25 @@
     };
   });
 
+  // The add-card box grows with its text. Without a limit, a long text left
+  // the list above it a sliver (14 lines squeezed it to 75px on a phone), so
+  // the box stops at 40% of the board's height and scrolls from there,
+  // measured when it takes focus and on each input.
+  const ADD_BOX_SHARE = 0.4;
+
+  function capAddBox() {
+    const board = addCardInput?.closest(".kb-board");
+    if (!board) return;
+    const cs = getComputedStyle(board);
+    const height = board.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    addCardInput.setCssProps({ "--kb-add-max-height": `${Math.max(0, Math.round(height * ADD_BOX_SHARE))}px` });
+  }
+
+  function handleAddFocus() {
+    addFocused = true;
+    capAddBox();
+  }
+
   function startEditTitle() {
     titleDraft = lane.title;
     editingTitle = true;
@@ -241,7 +260,8 @@
         bind:this={addCardInput}
         bind:value={newItemTitle}
         on:keydown={handleAddKeydown}
-        on:focus={() => (addFocused = true)}
+        on:input={capAddBox}
+        on:focus={handleAddFocus}
         on:blur={() => (addFocused = false)}
         placeholder="+ Add a card"
         data-draft-label="New card in {lane.title}"

@@ -268,7 +268,10 @@ body:not(.is-mobile) .kb-item-title pre:not(:hover) > button.copy-code-button {
   font-family: inherit;
   outline: none;
   resize: none;
-  overflow: hidden;
+  /* Grows with its text up to the height Lane.svelte sets, then scrolls. */
+  max-height: var(--kb-add-max-height, none);
+  overflow-x: hidden;
+  overflow-y: auto;
   field-sizing: content;
   transition: border-color 0.15s, color 0.15s;
 }
