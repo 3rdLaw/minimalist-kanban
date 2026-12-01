@@ -141,13 +141,28 @@ function emulatorRunning(adb) {
   return r.status === 0 && /^emulator-\S+\s+device$/m.test(r.stdout);
 }
 
+/**
+ * An emulator that is listed now and still listed `ms` later. A previous lock
+ * holder's emulator can still be listed while it dies (`adb emu kill` does not
+ * wait); taking that for a running one meant "reusing" it, failing, and never
+ * stopping it. emulator.sh start makes the same check.
+ */
+function emulatorStaying(adb, ms = 20_000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (!emulatorRunning(adb)) return false;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+  }
+  return emulatorRunning(adb);
+}
+
 /** The part that runs under the lock. Returns the exit code. */
 function runLocked(wdioArgs) {
   const waitFrom = Number(process.env.MOBILE_E2E_LOCK_WAIT_FROM);
   if (waitFrom) console.log(`mobile: got the emulator lock after ${Math.round((Date.now() - waitFrom) / 1000)}s`);
   const { adb } = sdkPaths();
   const emulatorSh = path.join(HERE, "emulator.sh");
-  const wasRunning = emulatorRunning(adb);
+  const wasRunning = emulatorRunning(adb) && emulatorStaying(adb);
   let interrupted = false;
   // Ctrl-C reaches the children too (same process group); stay alive long
   // enough to stop an emulator this run started.

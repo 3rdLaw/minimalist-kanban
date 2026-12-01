@@ -33,6 +33,47 @@ ARGS=(-avd "$AVD" -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -
 [ -x "$EMULATOR" ] || { echo "no emulator at $EMULATOR (set ANDROID_HOME, or source the env.sh from setup)" >&2; exit 1; }
 
 device_up() { "$ADB" devices | grep -q '^emulator-.*device$'; }
+# Any emulator entry at all (device, offline, unauthorized): one that is dying
+# can show as offline for a while.
+device_listed() { "$ADB" devices | grep -q '^emulator-'; }
+qemu_running() { pgrep -f "qemu-system[^ ]* .*-avd $AVD( |\$)" >/dev/null; }
+
+STOP_TIMEOUT="${EMULATOR_STOP_TIMEOUT:-30}"
+LINGER_CHECK="${EMULATOR_LINGER_CHECK:-20}"
+
+# Wait until the emulator has really gone: no emulator in `adb devices` and
+# no qemu process for this AVD. `adb emu kill` only asks; without this wait a
+# runner released the lock while the emulator was still dying, and the next
+# lock holder found it listed, "reused" it, and failed.
+wait_gone() {
+  local start=$SECONDS
+  while device_listed || qemu_running; do
+    if (( SECONDS - start >= STOP_TIMEOUT )); then
+      echo "error: the emulator has not gone ${STOP_TIMEOUT}s after the kill request" \
+        "(adb lists it: $(device_listed && echo yes || echo no); qemu for $AVD running: $(qemu_running && echo yes || echo no))" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  echo "stopped in $((SECONDS - start))s"
+}
+
+# An emulator is listed: is it staying? A previous holder's emulator that is
+# on its way out can still be listed for a few seconds; reusing it fails the
+# run. It counts as running only if it is still a device after LINGER_CHECK
+# seconds; if it goes, wait for it to finish going and boot a fresh one.
+staying_up() {
+  local start=$SECONDS
+  while (( SECONDS - start < LINGER_CHECK )); do
+    if ! device_up; then
+      echo "an emulator was listed but is going away; waiting for it, then booting a fresh one"
+      wait_gone || exit 1
+      return 1
+    fi
+    sleep 2
+  done
+  return 0
+}
 
 wait_boot() {
   "$ADB" wait-for-device
@@ -59,9 +100,14 @@ wait_settled() {
 
 case "${1:-}" in
   start)
-    if device_up; then
-      echo "an emulator is already running"
-      exit 0
+    if device_listed; then
+      if staying_up; then
+        echo "an emulator is already running"
+        exit 0
+      fi
+    elif qemu_running; then
+      echo "a qemu process for $AVD is still exiting; waiting for it"
+      wait_gone || exit 1
     fi
     [ -f "$AVD_HOME/$AVD.ini" ] || { echo "no AVD '$AVD' in $AVD_HOME" >&2; exit 1; }
     have_snapshot=0
@@ -81,7 +127,8 @@ case "${1:-}" in
     fi
     ;;
   stop)
-    if device_up; then "$ADB" emu kill; fi
+    if device_listed; then "$ADB" emu kill >/dev/null 2>&1 || true; fi
+    wait_gone || exit 1
     ;;
   *)
     echo "usage: $0 start|stop" >&2
