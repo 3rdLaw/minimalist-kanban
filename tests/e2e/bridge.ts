@@ -481,7 +481,8 @@ export function stopBridge(): void {
  * Source for an Obsidian plugin that starts the poller itself, for a target
  * with no CLI to install it through (Obsidian before 1.12.7). The plugin
  * waits for the layout and for `waitForPlugin` to load, then writes
- * `<dir>/ready.json` ({ plugins }) so the host knows it can start.
+ * `<dir>/ready.json` ({ plugins, version, electron }) so the host knows it can
+ * start, and which app and Electron actually came up.
  */
 export function bridgeBootstrapPlugin(dir: string, waitForPlugin: string): { manifest: string; main: string } {
   const poller = pollerSource(path.join(dir, "in.json"), path.join(dir, "out.json"));
@@ -494,7 +495,11 @@ module.exports = class E2EBridgeBootstrap extends Plugin {
       const t = setInterval(() => {
         if (!app.plugins.plugins[${JSON.stringify(waitForPlugin)}]) return;
         clearInterval(t);
-        require('fs').writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ plugins: Object.keys(app.plugins.plugins) }));
+        require('fs').writeFileSync(${JSON.stringify(ready)}, JSON.stringify({
+          plugins: Object.keys(app.plugins.plugins),
+          version: require('electron').ipcRenderer.sendSync('version'),
+          electron: process.versions.electron,
+        }));
       }, 50);
     });
   }

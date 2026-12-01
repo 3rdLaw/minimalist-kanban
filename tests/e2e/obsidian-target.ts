@@ -303,7 +303,10 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
       ? `XDG_RUNTIME_DIR=${shq(runDir)} ${shq(cliBin)}`
       // Fails every call, loudly: with no CLI the bridge is the only way in.
       : `sh -c 'echo "no Obsidian CLI before 1.12.7, and the bridge did not answer" >&2; exit 1' sh`;
-    const probe = "JSON.stringify({ ready: app.workspace.layoutReady, plugins: Object.keys(app.plugins.plugins) })";
+    const probe =
+      "JSON.stringify({ ready: app.workspace.layoutReady, plugins: Object.keys(app.plugins.plugins), " +
+      "version: require('electron').ipcRenderer.sendSync('version'), electron: process.versions.electron })";
+    let running: { version?: string; electron?: string } = {};
     const deadline = Date.now() + READY_TIMEOUT_MS;
     let last = "";
     for (;;) {
@@ -320,12 +323,13 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
           });
           const m = /^=> (.*)$/m.exec(last);
           if (m) {
-            const s = JSON.parse(m[1]) as { ready: boolean; plugins: string[] };
-            if (s.ready && s.plugins.includes(opts.pluginId)) break;
+            const s = JSON.parse(m[1]) as { ready: boolean; plugins: string[]; version: string; electron: string };
+            if (s.ready && s.plugins.includes(opts.pluginId)) { running = s; break; }
           }
         } else {
           last = fs.readFileSync(path.join(bridgeDir, "ready.json"), "utf-8");
-          if ((JSON.parse(last) as { plugins: string[] }).plugins.includes(opts.pluginId)) break;
+          const s = JSON.parse(last) as { plugins: string[]; version: string; electron: string };
+          if (s.plugins.includes(opts.pluginId)) { running = s; break; }
         }
       } catch (e) {
         const err = e as { stdout?: string; stderr?: string; message: string };
@@ -333,6 +337,20 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
       }
       if (Date.now() > deadline) throw new Error(`sandbox: not ready after ${READY_TIMEOUT_MS}ms. Last: ${last.trim()}`);
       nap(200);
+    }
+
+    // An installer runs a downloaded app only if it is NEWER than its own
+    // bundled one; otherwise it silently runs its own. So "app 1.2.8 on
+    // installer 1.15.1" is really 1.15.1, and would pass as 1.2.8.
+    const expectedElectron = installerElectron(setup.installerVersion);
+    if (running.version !== setup.appVersion || (expectedElectron && running.electron !== expectedElectron)) {
+      throw new Error(
+        `sandbox: asked for Obsidian ${setup.appVersion} on installer ${setup.installerVersion}` +
+        (expectedElectron ? ` (Electron ${expectedElectron})` : "") +
+        `, but Obsidian ${running.version ?? "?"} on Electron ${running.electron ?? "?"} started. ` +
+        `An installer only loads an app newer than itself, so use an installer no newer than the app ` +
+        `(E2E_OBSIDIAN_INSTALLER).`,
+      );
     }
 
     return {
@@ -345,7 +363,8 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
         ? { cli, env, disabled: true }
         : { cli, env, dir: bridgeDir, preinstalled: true, pluginCommands: true },
       description:
-        `sandbox: Obsidian ${setup.appVersion} (installer ${setup.installerVersion}), ${display}, ` +
+        `sandbox: Obsidian ${running.version} (installer ${setup.installerVersion}, Electron ${running.electron}; ` +
+        `both checked in the running app), ${display}, ` +
         `${hasCli ? "obsidian-cli" : "no CLI: bridge via bootstrap plugin"}, ` +
         `plugin from ${opts.pluginRoot}, vault copy at ${vault}`,
       stop,
@@ -353,6 +372,18 @@ function startSandbox(opts: TargetOptions): ObsidianTarget {
   } catch (e) {
     stop();
     throw e;
+  }
+}
+
+/** The Electron version an installer ships, from obsidian-launcher's metadata cache; undefined if unknown. */
+function installerElectron(installerVersion: string): string | undefined {
+  try {
+    const meta = JSON.parse(fs.readFileSync(path.join(CACHE_DIR, "obsidian-versions.json"), "utf-8")) as {
+      versions: { version: string; installers?: { appImage?: { electron?: string } } }[];
+    };
+    return meta.versions.find((v) => v.version === installerVersion)?.installers?.appImage?.electron;
+  } catch {
+    return undefined;
   }
 }
 
