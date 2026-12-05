@@ -1001,6 +1001,64 @@ function test(name: string, fn: () => void) {
   failed++;
 }
 
+/**
+ * Make the live app's page behave as if its window had OS focus, without
+ * taking it (live target only).
+ *
+ * The live app is a window the maintainer is not looking at, and a renderer
+ * without focus differs in ways the tests depend on: `el.focus()` moves
+ * `document.activeElement` but fires no `focus` event (so a box gated on its
+ * own focus handler never shows its submit button), and Obsidian's
+ * `Notice.hide()` detaches the notice only when its exit animation finishes,
+ * which it then never does. Measured on the snap's 1.15.1 with
+ * `document.hasFocus()` false: 0 focus events, and a hidden notice still in
+ * the DOM 2s later; with emulation on, 1 event and gone within 600ms. Under
+ * the flatpak the `obsidian` launcher raised the window on every call, which
+ * is what kept this hidden. The sandbox's headless window has focus already.
+ *
+ * Chromium's `Emulation.setFocusEmulationEnabled`, sent through the
+ * webContents' own debugger, gives the page focus semantics and leaves the
+ * window manager alone. The attachment belongs to the webContents, so it
+ * survives `app.emulateMobile()`'s reload. Off detaches the debugger only if
+ * this suite attached it.
+ */
+let focusDebuggerOurs = false;
+function emulateLiveFocus(on: boolean): void {
+  type Debugger = {
+    isAttached(): boolean;
+    attach(version: string): void;
+    detach(): void;
+    sendCommand(method: string, params: object): Promise<unknown>;
+  };
+  let result: string;
+  try {
+    result = evalFn((want: boolean, ours: boolean) => {
+      const req = (window as unknown as { require: (m: string) => unknown }).require;
+      const remote = req("@electron/remote") as { getCurrentWebContents(): { debugger: Debugger } };
+      const dbg = remote.getCurrentWebContents().debugger;
+      let attached = "";
+      if (want && !dbg.isAttached()) {
+        dbg.attach("1.3");
+        attached = "attached";
+      }
+      if (!dbg.isAttached()) return "";
+      void dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: want }).then(() => {
+        if (!want && ours) dbg.detach();
+      });
+      return attached;
+    }, on, focusDebuggerOurs);
+  } catch (e) {
+    console.log(`  WARNING: focus emulation ${on ? "on" : "off"} failed: ${(e as Error).message}`);
+    return;
+  }
+  if (!on) {
+    focusDebuggerOurs = false;
+    return;
+  }
+  if (result === "attached") focusDebuggerOurs = true;
+  waitUntil(() => evalFn(() => document.hasFocus()), (f) => f, 3000);
+}
+
 // ── Tests ───────────────────────────────────────────────
 
 console.log("\n=== e2e tests ===\n");
@@ -1008,6 +1066,11 @@ if (E2E_FILTER) console.log(`  Filter: "${E2E_FILTER}"\n`);
 
 cleanup();
 bootstrapHostLeaf();
+if (!SANDBOX) {
+  emulateLiveFocus(true);
+  // A run that dies before the end must not leave it on either.
+  process.on("exit", () => { if (focusDebuggerOurs) emulateLiveFocus(false); });
+}
 recordHostBaseline();
 resetPluginSettings();
 
@@ -2459,6 +2522,9 @@ for (const path of createdPaths) {
 // and createNote never registered it. Removing it here is what left the vault
 // in a state where the next run's `create` silently made "_e2e_host 1.md".
 
+// Give the maintainer's app its real focus back. Before stopBridge(): after
+// it, this eval would go through the `obsidian` launcher, which raises the window.
+if (!SANDBOX) emulateLiveFocus(false);
 // The poller is a window-level interval, so it outlives this process. Stop it
 // so a hand-driven Obsidian is not left polling a file forever.
 stopBridge();

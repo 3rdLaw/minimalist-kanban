@@ -90,8 +90,17 @@ below is about this target only:
 - The `obsidian` CLI must inherit the graphical session's `DISPLAY`,
   `WAYLAND_DISPLAY` and `XAUTHORITY` (status 139 otherwise; see CLAUDE.md).
 - Obsidian is the developer's running application: never kill or restart it.
-- Calls go through the in-renderer bridge (pattern 7); the window is raised
-  at bootstrap and by the few calls that stay on the CLI.
+- Calls go through the app's `obsidian-cli` when it has one, and otherwise
+  through the in-renderer bridge (pattern 7), whose launcher raises the window
+  at bootstrap and on the few calls that stay on the CLI.
+- **The window does not have focus**, and an unfocused renderer behaves
+  differently: `el.focus()` fires no `focus` event, and `Notice.hide()` never
+  detaches the notice (it waits on an exit animation that does not finish).
+  So the suite turns on Chromium's focus emulation
+  (`Emulation.setFocusEmulationEnabled`, through the webContents' debugger) at
+  bootstrap and off at the end: the page acts focused, and the window manager's
+  focus is left alone. Under the flatpak the launcher raised the window on
+  every call, which hid this.
 - Serialise runs with any other agent driving the same app:
   `flock ~/.cache/obsidian-e2e/run.lock npm run test:e2e:live`.
 - The two desktop "mobile" tests call `app.emulateMobile()`, which on this target sets a
