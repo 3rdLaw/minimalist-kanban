@@ -141,7 +141,9 @@ background")
     editor.
 39. A long-press drag that comes back to where it started opens no editor
     and moves nothing; nor does a press held still for 900ms (that one
-    relies on Android sending no click after a long press).
+    relies on Android sending no click after a long press); nor does a
+    drag of 4px that stays inside the tap slop, which Chrome for Android
+    ends with a click on the card.
 40. A tap on a link in a card follows it and opens no editor.
 
 ### Expected failures, quarantine and mutations

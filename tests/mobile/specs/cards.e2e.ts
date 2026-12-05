@@ -8,9 +8,11 @@ import {
   cardCenter,
   dismissDraftNotices,
   dismissKeyboard,
+  eventCounts,
   keyboardUp,
   laneMap,
   openBoard,
+  recordEvents,
   screenshot,
   section,
   tap,
@@ -270,6 +272,17 @@ describe("Cards on Android", function () {
     console.log("drag back to the start:", JSON.stringify(afterDrag));
     assert.equal(afterDrag.editors, 0, "a drag back to its start opened the card's editor");
     assert.deepEqual(await laneMap(), before, "the drag moved a card");
+
+    // The case the guard is for: held past the 150ms delay but short of a
+    // long press, then moved a few pixels, which starts a SortableJS drag but
+    // stays inside Android's tap slop, so the WebView still sends a click.
+    await recordEvents();
+    await touch(at, [{ pause: 250 }, { to: { x: at.x, y: at.y + 4 }, ms: 60 }, { pause: 100 }]);
+    await browser.pause(1000); // proving a non-event: nothing to poll for
+    const small = await browser.execute(() => document.querySelectorAll(".kb-test-leaf .kb-item-edit").length);
+    console.log("small drag inside the tap slop:", JSON.stringify({ editors: small, events: await eventCounts() }));
+    assert.equal(small, 0, "a small drag inside the tap slop opened the card's editor");
+    assert.deepEqual(await laneMap(), before, "the small drag moved a card");
 
     // A press held past Android's long-press time, without moving: the
     // card is picked up by SortableJS, and Android sends no click after a
