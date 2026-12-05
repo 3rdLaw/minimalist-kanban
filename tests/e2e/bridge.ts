@@ -1,13 +1,14 @@
 /**
  * A launch-free transport for `eval`, `dev:dom`, `read`, `create` and `delete`.
  *
- * `obsidian <cmd>` is `flatpak run md.obsidian.Obsidian <cmd>`: a FULL app
- * launch that hands the command to the already-running instance over Electron's
- * single-instance IPC, then exits. Two costs follow from that, and both are
- * severe:
+ * The `obsidian` launcher (`flatpak run md.obsidian.Obsidian <cmd>` when this
+ * was written) is a FULL app launch that hands the command to the
+ * already-running instance over Electron's single-instance IPC, then exits.
+ * Two costs follow from that, and both are severe:
  *
- *   - The launch takes ~770ms cold, ~550ms amortised in a warm run. When
- *     this was written (historical figures, before the bridge), a kanban run
+ *   - The launch takes ~770ms cold (flatpak; ~700ms through snap), ~550ms
+ *     amortised in a warm run. When this was written (historical figures,
+ *     before the bridge), a kanban run
  *     made 324 calls and took 2m50s, and a fleet-tables run made 974 and took
  *     8m59s — nearly the whole suite runtime was startup, not testing.
  *   - The launching instance takes focus before it quits. Measured: with
@@ -28,15 +29,17 @@
  *
  * The request/reply files live under ~/.cache, deliberately NOT in the vault:
  * a vault write would fire Obsidian's own file-change events on every single
- * call and perturb the tests we are trying to measure. The flatpak has
- * `filesystems=home`, so both sides see the same path.
+ * call and perturb the tests we are trying to measure. Both sides must see
+ * the same path: a flatpak needs `filesystems=home`; a classic snap sees the
+ * whole filesystem.
  *
  * Every failure path falls back to the CLI, so the bridge can only make the
  * suite faster, never less able to run. `E2E_NO_BRIDGE=1` forces the old path.
  *
  * Which CLI: `initBridge(vault, { cli, env })` takes the command prefix and
- * environment of the target (obsidian-target.ts). Against a sandbox the CLI
- * is a socket client that launches nothing, so the suite passes
+ * environment of the target (obsidian-target.ts). Where the target has a
+ * socket client that launches nothing (`obsidian-cli`: a sandbox from 1.12.7,
+ * or a live app that ships and answers one), the suite passes
  * `{ disabled: true }` and every command goes straight to it.
  */
 

@@ -12,7 +12,7 @@
  * - Obsidian itself is downloaded by obsidian-launcher (official GitHub
  *   release assets) into ~/.cache/obsidian-e2e/obsidian-cache, pinned to a
  *   version the caller names and E2E_OBSIDIAN_VERSION overrides. It does not
- *   touch the installed (flatpak) Obsidian, its config or its vault list.
+ *   touch the installed Obsidian, its config or its vault list.
  * - It runs with its own --user-data-dir (so its own single-instance lock,
  *   localStorage and vault registry) and its own XDG_RUNTIME_DIR, which is
  *   where Obsidian (1.12.7+) puts the socket its CLI talks to. The
@@ -37,6 +37,9 @@
  * Environment
  * -----------
  *   E2E_TARGET=sandbox|live        which one (the caller picks the default)
+ *   E2E_LIVE_CLI=<path>|obsidian   live: the app's obsidian-cli (found on PATH
+ *                                  or in the snap by default), or "obsidian"
+ *                                  for the launcher plus the bridge
  *   E2E_OBSIDIAN_VERSION=1.12.7    sandbox app version, or "latest"/"earliest"
  *   E2E_OBSIDIAN_INSTALLER=...     installer version (default: same as app,
  *                                  falling back to the latest compatible)
@@ -108,17 +111,84 @@ function versionAtLeast(a: string, b: string): boolean {
 export function openTarget(opts: TargetOptions): ObsidianTarget {
   const kind = (process.env.E2E_TARGET ?? opts.defaultTarget).toLowerCase();
   if (kind === "live") {
+    const socketCli = liveSocketCli(opts.vaultName);
+    if (socketCli) {
+      return {
+        kind: "live",
+        cli: shq(socketCli),
+        env: process.env,
+        // As in the sandbox: a socket client launches nothing, so it never
+        // takes focus, and it is faster than the bridge's file poller.
+        bridgeOptions: { cli: shq(socketCli), env: process.env, disabled: true },
+        description: `live: the running Obsidian's vault "${opts.vaultName}" (${socketCli})`,
+        stop: () => {},
+      };
+    }
     return {
       kind: "live",
       cli: "obsidian",
       env: process.env,
       bridgeOptions: { cli: "obsidian", env: process.env },
-      description: `live: the running Obsidian's vault "${opts.vaultName}" (flatpak CLI)`,
+      description: `live: the running Obsidian's vault "${opts.vaultName}" (\`obsidian\` launcher, with the bridge)`,
       stop: () => {},
     };
   }
   if (kind !== "sandbox") throw new Error(`E2E_TARGET must be "sandbox" or "live", not "${kind}"`);
   return startSandbox(opts);
+}
+
+/**
+ * The running app's `obsidian-cli` for the live target, or null to use the
+ * `obsidian` launcher (and the bridge) as before.
+ *
+ * From 1.12.7 the app listens on a socket in XDG_RUNTIME_DIR and its install
+ * ships `obsidian-cli`, a client for it (~10ms a call, no process started in
+ * the app, so no focus taken). The launcher instead starts a whole app
+ * process per command that hands it over and quits (~700ms through snap,
+ * ~770ms through flatpak, taking focus). Measured on 1.15.1 as a classic
+ * snap: the socket is in the session's runtime dir and the snap's client
+ * reaches it with no display variables set. An install that keeps the
+ * socket elsewhere (a flatpak's own runtime dir, say) is not found, and the
+ * launcher is used.
+ *
+ * E2E_LIVE_CLI names the client (a path), or "obsidian" for the launcher.
+ * Otherwise this tries `obsidian-cli` on PATH, then the snap's. A client
+ * counts only if it answers `version`. The vault need not be open: the first
+ * command opens it, and until its window has loaded, commands other than
+ * app-level ones fail ("Command ... not found"), so this waits for `eval`.
+ */
+function liveSocketCli(vaultName: string): string | null {
+  const forced = process.env.E2E_LIVE_CLI;
+  if (forced === "obsidian") return null;
+  const candidates = forced
+    ? [forced]
+    : [
+        ...(process.env.PATH ?? "").split(":").filter(Boolean).map((d) => path.join(d, "obsidian-cli")),
+        "/snap/obsidian/current/app/obsidian-cli",
+      ];
+  const run = (cli: string, args: string[]): string => {
+    try {
+      return execFileSync(cli, args, { encoding: "utf-8", timeout: 5_000, stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      return "";
+    }
+  };
+  const cli = candidates.find((c) => fs.existsSync(c) && /^\d+\.\d+/.test(run(c, ["version"]).trim()));
+  if (!cli) {
+    if (forced) throw new Error(`E2E_LIVE_CLI=${forced}: it does not answer \`version\`. Is Obsidian running?`);
+    return null;
+  }
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  let last = "";
+  while (Date.now() < deadline) {
+    last = run(cli, [`vault=${vaultName}`, "eval", "code=1"]).trim();
+    if (last === "=> 1") return cli;
+    nap(250);
+  }
+  throw new Error(
+    `live: ${cli} reaches the running Obsidian, but vault "${vaultName}" did not answer within ` +
+    `${READY_TIMEOUT_MS / 1000}s (last reply: ${JSON.stringify(last)}). Is it registered in that app?`,
+  );
 }
 
 /**

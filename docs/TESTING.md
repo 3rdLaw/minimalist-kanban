@@ -217,11 +217,14 @@ own, and the archive/undo tests need the plugin's own bookkeeping intact.
 
 ### 7. Don't spawn a process per command — the bridge
 
-This is about the **live** target. In the sandbox the CLI is a socket client
-that launches nothing, and the bridge is off.
+This is about the **live** target when it has to use the `obsidian` launcher.
+In the sandbox, and on a live app with a reachable `obsidian-cli` (the snap
+ships one beside the app), the CLI is a socket client that launches nothing,
+and the bridge is off. The rest of this section is the fallback.
 
-`obsidian <cmd>` is not a thin client. It is
-`flatpak run md.obsidian.Obsidian <cmd>`: a **full Obsidian launch** that hands
+`obsidian <cmd>` is not a thin client. When this was written it was
+`flatpak run md.obsidian.Obsidian <cmd>` (the snap's launcher behaves the same,
+~700ms a call): a **full Obsidian launch** that hands
 the command to the running instance over Electron's single-instance IPC, then
 exits. It costs ~770ms, and the launching instance **takes focus before it
 quits** — with Obsidian focused, one `obsidian tabs` fires a window `blur` and

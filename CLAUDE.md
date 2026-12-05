@@ -95,12 +95,24 @@ what needs testing. Everything in this list applies to the live target only:
 - The vault's plugin directory is a symlink to the checkout that ran
   `setup.sh`, so Obsidian loads that checkout's `main.js`, not necessarily
   yours, at whatever version the app has updated itself to.
-- On Linux, the `obsidian` CLI must inherit the graphical session's
-  environment (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`; on systemd,
-  `systemctl --user show-environment` has the current values). Without it,
-  every call dies with status 139 (SIGSEGV), which looks like an Obsidian or
-  harness fault and is not. A `dbus ... system_bus_socket` line on stderr is
-  benign and also appears on successful calls.
+- The harness talks to the app through `obsidian-cli`, the socket client
+  Obsidian ships beside the app (on PATH, else the snap's
+  `/snap/obsidian/current/app/obsidian-cli`): ~10ms a call, no process
+  started in the app, so no focus taken, and the bridge stays off. It waits
+  for the vault to answer `eval` first, since the first command opens a vault
+  that is not open. Without a reachable client, or with
+  `E2E_LIVE_CLI=obsidian`, it falls back to the `obsidian` launcher (a whole
+  app process per call) plus the bridge; `E2E_LIVE_CLI=<path>` names another
+  client. The run header says which it got.
+- A snap install refreshes itself, so the app's version can change between
+  two runs: when a live run breaks and the sandbox does not, check
+  `snap list obsidian` first.
+- The snap needs no session environment. Under the flatpak, every `obsidian`
+  call needed the graphical session's (`DISPLAY`, `WAYLAND_DISPLAY`,
+  `XAUTHORITY`; on systemd, `systemctl --user show-environment` has the
+  current values) and without it died with status 139 (SIGSEGV), which looks
+  like an Obsidian or harness fault and is not. A `dbus ... system_bus_socket`
+  line on stderr is benign.
 - Obsidian is the developer's running application, not a test fixture. Never
   kill or restart it to clear state. If tests fail or hang, re-run them; a test
   that needs a clean plugin reloads the plugin. (The sandbox's processes are

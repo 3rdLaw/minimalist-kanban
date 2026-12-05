@@ -1567,19 +1567,21 @@ function waitForMobile(on: boolean): void {
  * mode. `app.emulateMobile(on)` sets (it does not toggle) a localStorage flag
  * and then reloads the page.
  *
- * Live: as before. The bridge's poller dies with the page, so the call is
- * announced with bridgeExpectReload(). The flag is the live app's own, shared
- * with the owner's real vault, which is why these tests belong in the sandbox.
+ * Live through the `obsidian` launcher: the bridge's poller dies with the
+ * page, so the call is announced with bridgeExpectReload(). The flag is the
+ * live app's own, shared with the owner's real vault, which is why these tests
+ * belong in the sandbox.
  *
- * Sandbox: there is no bridge, and a CLI eval whose renderer reloads under it
+ * Sandbox, and live through `obsidian-cli` (the bridge is off for both): there
+ * is no bridge, and a CLI eval whose renderer reloads under it
  * may get no reply, so cli() would sit out its timeout and then retry. The
  * call is therefore scheduled for after the eval has replied, and skipped when
  * the page is already in the requested mode, so a retried or repeated call can
- * only re-set the same mode, never undo it. The flag lands in the sandbox's
- * own --user-data-dir.
+ * only re-set the same mode, never undo it. In the sandbox the flag lands in
+ * its own --user-data-dir.
  */
 function setMobile(on: boolean): void {
-  if (SANDBOX) {
+  if (SANDBOX || TARGET.bridgeOptions.disabled) {
     evalFn((want: boolean) => {
       if (document.body.classList.contains("is-mobile") === want) return false;
       setTimeout(() => (app as unknown as AppInternals).emulateMobile(want), 0);
