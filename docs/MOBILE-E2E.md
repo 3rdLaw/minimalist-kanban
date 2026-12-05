@@ -20,9 +20,10 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-35 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+36 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
-the screen, then "Doing" and "Done"; two plain notes for link suggestions).
+the screen, then "Doing" and "Done"; `Code.md`: a card with a fenced code
+block and two plain cards; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
 `NATIVE_APP` context (taps, swipes, long-press drags, holds at the screen
 edge); Enter is Gboard's own key; external changes are vault writes
@@ -130,6 +131,9 @@ background")
 35. A card being edited when the board is toggled to Markdown (the view
     header's button) is saved before the Markdown view opens, which shows
     it, and no draft notice reports it as unsaved.
+36. A code block card shows no copy button, the code and the card end
+    inside the card's own box, a hit test where the button was lands on the
+    code, and a tap there opens the card's editor.
 
 ### Expected failures, quarantine and mutations
 

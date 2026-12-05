@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { obsidianPage } from "wdio-obsidian-service";
 import {
   BOARD,
+  CODE,
   cardCenter,
   dismissDraftNotices,
   dismissKeyboard,
@@ -77,5 +78,57 @@ describe("Cards on Android", function () {
     assert.equal(notices, 0, "a draft notice reported the saved edit as unsaved");
     assert.deepEqual(section(saved, "To Do"), ["Buy milk dt0", "Walk the dog"]);
     assert.ok(md.includes("Buy milk dt0"), `the Markdown view opened without the edit:\n${md}`);
+  });
+
+  // Round 2, finding 2: Obsidian's copy button, placed over the one-line
+  // code block at 44px, covered the code and reached 20px into the next
+  // card, and a tap on it copied the code and opened the editor too.
+  it("shows no copy button on a code block card, which keeps to its own box", async function () {
+    await openBoard(CODE, 1);
+    await browser.waitUntil(
+      () => browser.execute(() => !!document.querySelector(".kb-test-leaf .kb-item-title pre")),
+      { timeout: 10_000, timeoutMsg: "the code block never rendered" },
+    );
+    const m = await browser.execute(() => {
+      const cards = Array.from(document.querySelectorAll<HTMLElement>(".kb-test-leaf .kb-item"));
+      const card = cards.find((c) => c.querySelector("pre"))!;
+      const next = cards[cards.indexOf(card) + 1];
+      const pre = card.querySelector("pre")!.getBoundingClientRect();
+      const r = (el: Element) => {
+        const b = el.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+      };
+      const shown = Array.from(card.querySelectorAll<HTMLElement>(".copy-code-button")).filter(
+        (b) => getComputedStyle(b).display !== "none" && b.getBoundingClientRect().height > 0,
+      ).length;
+      // Where the button was: the code line's right end, and just inside the
+      // top of the next card.
+      const hit = (x: number, y: number) => {
+        const el = document.elementFromPoint(x, y);
+        return { card: el?.closest(".kb-item") === card ? "code" : el?.closest(".kb-item") === next ? "next" : "other", tag: el?.tagName ?? null };
+      };
+      return {
+        card: r(card),
+        next: r(next),
+        pre: r(card.querySelector("pre")!),
+        shown,
+        onCode: hit(pre.right - 10, (pre.top + pre.bottom) / 2),
+        nextTop: hit(pre.right - 10, next.getBoundingClientRect().top + 3),
+      };
+    });
+    console.log("code card:", JSON.stringify(m));
+    await screenshot("code-card");
+    assert.equal(m.shown, 0, "a copy button is shown in the card");
+    assert.ok(m.pre.bottom <= m.card.bottom, `the code (to ${m.pre.bottom}) ends below its card (${m.card.bottom})`);
+    assert.ok(m.card.bottom <= m.next.top, `the card (to ${m.card.bottom}) runs into the next one (from ${m.next.top})`);
+    assert.equal(m.onCode.card, "code", "the code line's right end is not the code card's");
+    assert.notEqual(m.onCode.tag, "BUTTON", "a button still sits on the code line");
+    assert.equal(m.nextTop.card, "next", "the top of the next card belongs to something else");
+
+    // A tap where the button was edits the card, as a tap on its code does.
+    await tap({ x: m.pre.right - 10, y: (m.pre.top + m.pre.bottom) / 2 });
+    await keyboardUp();
+    const value = await browser.execute(() => (document.activeElement as HTMLTextAreaElement | null)?.value ?? null);
+    assert.equal(value, "Code block\n```\nconst x = 1;\n```");
   });
 });

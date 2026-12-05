@@ -267,6 +267,32 @@ describe("Item", () => {
     expect(container.querySelector(".kb-item-edit")).toBeTruthy();
   });
 
+  // Obsidian's renderer adds a copy button to each code block. A tap on it
+  // copied the code and also opened the editor.
+  test("a click on a button inside the rendered Markdown does not open the editor", async () => {
+    const spy = vi
+      .spyOn(MarkdownRenderer, "render")
+      .mockImplementation((_app, _md, el: HTMLElement) => {
+        const pre = el.createEl("pre");
+        pre.createEl("code", { text: "const x = 1;" });
+        pre.createEl("button", { cls: "copy-code-button" });
+        return Promise.resolve();
+      });
+    try {
+      const { container } = renderItem({ title: "```\nconst x = 1;\n```" });
+      await new Promise((r) => setTimeout(r, 10));
+
+      await fireEvent.click(container.querySelector(".kb-item-title .copy-code-button")!);
+      expect(container.querySelector(".kb-item-edit")).toBeNull();
+
+      // The code itself still opens it.
+      await fireEvent.click(container.querySelector(".kb-item-title code")!);
+      expect(container.querySelector(".kb-item-edit")).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test("does not dispatch edit when title unchanged", async () => {
     const handler = vi.fn();
     const { container } = renderItem({}, {}, { onEdit: handler });

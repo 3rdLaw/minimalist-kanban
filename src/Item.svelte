@@ -136,6 +136,10 @@
   }
 
   function handleTitleClick(e) {
+    // A button the renderer put in the card (a code block's copy button,
+    // hidden by styles.css) acts for itself; it does not open the editor.
+    // (Duck-typed: in a popout window the node is not this window's Element.)
+    if (e.target?.closest?.("button")) return;
     // Ctrl/Cmd+Click: if the click didn't land on a rendered link,
     // try to extract a wikilink from the raw title and open it
     if ((e.ctrlKey || e.metaKey) && titleEl) {

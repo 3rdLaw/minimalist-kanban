@@ -217,21 +217,11 @@
   margin-bottom: 0;
 }
 
-/* Obsidian positions a code block's copy button only inside
-   .markdown-rendered; anywhere else it takes a row of its own. Do the same
-   here, shown on hover on desktop and always on touch screens, as there. */
-.kb-item-title pre {
-  position: relative;
-}
-
+/* Obsidian's renderer gives every code block a copy button. A card has no
+   room for it: placed over a one-line block it covered the code and, at a
+   phone's 44px, reached into the next card, and in the flow it took a row
+   of its own. The card's text is copied from its editor instead. */
 .kb-item-title button.copy-code-button {
-  position: absolute;
-  top: 0;
-  inset-inline-end: 0;
-  margin: 4px;
-}
-
-body:not(.is-mobile) .kb-item-title pre:not(:hover) > button.copy-code-button {
   display: none;
 }
 

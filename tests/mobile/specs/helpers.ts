@@ -16,6 +16,8 @@ export const LEAF = ".kb-test-leaf";
 export const BOARD = "Board.md";
 /** 25 cards in Backlog, so that lane overflows the phone screen. */
 export const LONG = "Long.md";
+/** One list: a card with a fenced code block, then two plain cards. */
+export const CODE = "Code.md";
 
 export interface Pt {
   x: number;

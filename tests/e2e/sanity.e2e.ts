@@ -1354,7 +1354,8 @@ function layoutCards() {
         blocks: blocks.length,
         // Space in the title above the first block and below the last.
         spare: first && last ? box.height - (last.bottom - first.top) : 0,
-        copyInFlow: copy ? getComputedStyle(copy).position !== "absolute" && getComputedStyle(copy).display !== "none" : false,
+        // A code block's copy button is hidden in cards (styles.css).
+        copyShown: copy ? getComputedStyle(copy).display !== "none" : false,
         direction: cs.direction,
         // Where the text sits in the title: flush left, flush right, or both.
         textLeft: (() => {
@@ -1387,7 +1388,7 @@ test("layout: cards with block Markdown have no blank lines or outer margins", (
     assert.equal(c.blankLines, 0, `"${text}" has blank lines: ${msg}`);
     // 1px padding above and below.
     assert.ok(c.spare <= 3, `"${text}" has space around its blocks: ${msg}`);
-    assert.equal(c.copyInFlow, false, `"${text}": the copy button takes a row: ${msg}`);
+    assert.equal(c.copyShown, false, `"${text}": a copy button is shown: ${msg}`);
   }
   // A plain multi-line card still shows its three lines, and nothing more.
   const plain = card("Plain first");
