@@ -4,6 +4,7 @@
   import { LinkSuggest } from "./LinkSuggest";
   import { enterAddsNewline, isSubmitKey } from "./enterKey";
   import { followKeyboard } from "./followKeyboard";
+  import { registerEditor } from "./editors";
 
   export let item;
   export let settings;
@@ -89,9 +90,13 @@
     if (titleEl) renderMarkdown(titleEl);
   });
 
+  // Closing the view commits an open edit through this (KanbanView.teardown).
+  const unregisterEditor = registerEditor({ commit: () => finishEdit() });
+
   // If the card unmounts mid-edit (board re-render, lane deleted), the
   // suggestion popup lives in document.body and must be removed here.
   onDestroy(() => {
+    unregisterEditor();
     stopFollowing?.();
     linkSuggest?.destroy();
     linkSuggest = null;

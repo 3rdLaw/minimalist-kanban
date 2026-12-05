@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-34 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+35 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
@@ -124,6 +124,12 @@ background")
 34. Obsidian's font size at 24: the board's text is 19.5px, nothing sticks
     out of a list, the lists end inside the board, and the checkbox sits on
     the card's first line. Saves a screenshot (`font-size-24-portrait.png`).
+
+**cards.e2e.ts** (from the second exploratory pass)
+
+35. A card being edited when the board is toggled to Markdown (the view
+    header's button) is saved before the Markdown view opens, which shows
+    it, and no draft notice reports it as unsaved.
 
 ### Expected failures, quarantine and mutations
 

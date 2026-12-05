@@ -7,6 +7,7 @@
   import { onMount, tick } from "svelte";
   import { LinkSuggest } from "./LinkSuggest";
   import { followKeyboard } from "./followKeyboard";
+  import { registerEditor } from "./editors";
 
   export let lane;
   export let settings;
@@ -47,6 +48,9 @@
   // When Enter adds a new line it cannot submit, so a button must.
   $: enterNewline = enterAddsNewline(settings, Platform.isMobile);
 
+  // Closing the view commits a list name being edited (KanbanView.teardown).
+  const unregisterEditor = registerEditor({ commit: () => finishEditTitle() });
+
   onMount(() => {
     sortableInstance = new Sortable(itemsEl, {
       group: dragGroup,
@@ -86,6 +90,7 @@
     if (addCardInput) linkSuggest.attach(addCardInput);
 
     return () => {
+      unregisterEditor();
       stopFollowing?.();
       sortableInstance?.destroy();
       linkSuggest?.destroy();

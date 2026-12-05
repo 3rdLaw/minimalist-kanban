@@ -26,6 +26,7 @@ interface BoardProps {
 
 interface BoardExports {
   externalUpdate: () => void;
+  commitEdits: () => void;
 }
 
 /** Text the user has typed into the board but not yet committed. */
@@ -115,22 +116,41 @@ export class KanbanView extends TextFileView {
     return this.unsaved ? this.save() : Promise.resolve();
   }
 
-  /** Obsidian calls this when the view moves to another file, after saving. */
+  /**
+   * Obsidian calls this when the view moves to another file, from inside
+   * save(): the text it writes has already been taken from the board, so an
+   * edit committed now would not reach the file it was typed for. Open
+   * editors are handed back instead.
+   */
   clear(): void {
-    this.teardown();
+    this.teardown(false);
     this.board = { lanes: [], archive: [] };
   }
 
-  onClose(): Promise<void> {
-    this.teardown();
-    return Promise.resolve();
+  /**
+   * The view is closing (its tab closed, or the Markdown toggle). An open
+   * card or list-name edit is committed, as Done would, and written now,
+   * before the next view reads the file. Only what cannot be committed (a
+   * half-typed add-card box) is handed back.
+   */
+  async onClose(): Promise<void> {
+    this.teardown(true);
+    // A failed write has already been reported by Obsidian's own notice,
+    // which also keeps a backup of the text; closing goes on regardless.
+    if (this.unsaved) await this.save().catch(() => {});
   }
 
   /**
-   * Unmounts outside the normal render cycle. The save has already run, so
-   * any text still in an input is handed back rather than lost.
+   * Unmounts outside the normal render cycle. With `commit`, open inline
+   * editors are committed first, while the component can still save, and
+   * flushed so they are gone before the inputs are collected; otherwise any
+   * text still in an input is handed back rather than lost.
    */
-  private teardown() {
+  private teardown(commit: boolean) {
+    if (commit && this.component) {
+      this.component.commitEdits();
+      flushSync();
+    }
     const drafts = this.collectDrafts();
     this.destroyComponent();
     this.rescueDrafts(drafts, CLOSED_BEFORE_ADDED);

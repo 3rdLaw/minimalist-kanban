@@ -7,6 +7,7 @@
   import { generateId } from "./types";
   import { setChecked } from "./parser";
   import { availablePath } from "./paths";
+  import { provideEditors } from "./editors";
 
   export let board;
   export let settings;
@@ -95,6 +96,19 @@
 
   function save() {
     onChange(board);
+  }
+
+  // Every card and list-name editor on this board; see editors.ts.
+  const editors = provideEditors();
+
+  /**
+   * Called by the view as it closes, while this component is still live:
+   * commits every open card or list-name edit, as a tap on Done would.
+   * Leaving it to the blur the closing view causes would make the commit
+   * depend on whether the browser blurs an input it removes, and on when.
+   */
+  export function commitEdits() {
+    for (const editor of [...editors]) editor.commit();
   }
 
   /**

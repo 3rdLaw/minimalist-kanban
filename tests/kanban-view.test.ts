@@ -320,6 +320,89 @@ describe("KanbanView", () => {
       expect(Notice.instances[0].noticeEl.textContent).toContain("New card in To Do: unsent");
     });
 
+    async function editCard(view: KanbanView, index: number, text: string) {
+      await fireEvent.click(view.contentEl.querySelectorAll<HTMLElement>(".kb-item-title")[index]);
+      const edit = view.contentEl.querySelector<HTMLTextAreaElement>(".kb-item-edit")!;
+      await fireEvent.input(edit, { target: { value: text } });
+      return edit;
+    }
+
+    // Closing the view (the Markdown toggle, closing the tab) while a card
+    // is being edited saves the edit, as Done would, and must not also
+    // report it as unsaved text.
+    test("closing the view commits an open card edit, saves it at once and reports nothing", async () => {
+      const { view } = makeAttachedView();
+      view.setViewData(MD, true);
+      await editCard(view, 0, "Task A, edited");
+      const save = vi.spyOn(view, "save");
+
+      await view.onClose();
+
+      expect(Notice.instances).toHaveLength(0);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(view.getViewData()).toContain("- [ ] Task A, edited\n");
+    });
+
+    // In Obsidian the view's container is detached first, and Chromium blurs
+    // the removed editor right there: the edit is committed but the editor
+    // is still in the DOM (Svelte has not re-rendered) when the view closes.
+    test("closing the view after the editor's blur reports nothing either", async () => {
+      const { view } = makeAttachedView();
+      view.setViewData(MD, true);
+      const edit = await editCard(view, 0, "Task A, edited");
+      const save = vi.spyOn(view, "save");
+
+      edit.dispatchEvent(new FocusEvent("blur"));
+      await view.onClose();
+
+      expect(Notice.instances).toHaveLength(0);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(view.getViewData()).toContain("- [ ] Task A, edited\n");
+    });
+
+    test("closing the view commits a list name being edited", async () => {
+      const { view } = makeAttachedView();
+      view.setViewData(MD, true);
+      await fireEvent.click(view.contentEl.querySelector<HTMLElement>(".kb-lane-title")!);
+      const input = view.contentEl.querySelector<HTMLInputElement>(".kb-lane-title-input")!;
+      await fireEvent.input(input, { target: { value: "Backlog" } });
+
+      await view.onClose();
+
+      expect(Notice.instances).toHaveLength(0);
+      expect(view.getViewData()).toContain("## Backlog\n");
+    });
+
+    test("closing the view still hands back a half-typed add-card box, unsaved", async () => {
+      const { view } = makeAttachedView();
+      view.setViewData(MD, true);
+      await fireEvent.input(addCardInput(view, 0), { target: { value: "unsent" } });
+      const save = vi.spyOn(view, "save");
+
+      await view.onClose();
+
+      expect(save).not.toHaveBeenCalled();
+      expect(view.getViewData()).not.toContain("unsent");
+      expect(Notice.instances).toHaveLength(1);
+      expect(Notice.instances[0].noticeEl.textContent).toContain("New card in To Do: unsent");
+    });
+
+    // clear() runs inside Obsidian's save(), after the text to write was
+    // taken: a commit there could not reach the file, so the text is handed
+    // back, and the notice saying it is unsaved is true.
+    test("clear() hands back an open card edit instead of committing it", async () => {
+      const { view } = makeAttachedView();
+      const spy = vi.spyOn(view, "requestSave");
+      view.setViewData(MD, true);
+      await editCard(view, 0, "Task A, edited");
+
+      view.clear();
+
+      expect(spy).not.toHaveBeenCalled();
+      expect(Notice.instances).toHaveLength(1);
+      expect(Notice.instances[0].noticeEl.textContent).toContain("Card: Task A, edited");
+    });
+
     test("the rescue notice survives clicks on its text and closes only via Dismiss", async () => {
       const { view } = makeAttachedView();
       view.setViewData(MD, true);
