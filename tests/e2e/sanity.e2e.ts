@@ -478,7 +478,7 @@ function createNote(name: string, content: string): void {
  * its closing Escape, leaving the card edit textarea open, and the next test's
  * wait for `.kb-item-edit` then matched the stale one and timed out. Toasts are
  * left alone — they expire on their own, and the tests that assert on
- * `.kb-undo-notice` need the plugin's own bookkeeping intact.
+ * `.kb-undo-toast` need the plugin's own bookkeeping intact.
  */
 function resetUiState(): void {
   try {
@@ -763,7 +763,7 @@ function pageSnapshot(htmlCap: number) {
       menu: open(".menu"),
       notice: open(".notice"),
       draftNotice: open(".kb-draft-notice"),
-      undoNotice: open(".kb-undo-notice"),
+      undoToast: open(".kb-undo-toast"),
     },
     editors: [
       ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
@@ -1135,13 +1135,29 @@ test("undo: deleting a card shows toast, clicking Undo restores card", () => {
   );
 
   // Undo toast appears with message and Undo button
-  waitForDom(".kb-undo-notice", "1", 3000);
-  const toastText = domTextAll(".kb-undo-notice");
+  waitForDom(".kb-undo-toast", "1", 3000);
+  const toastText = domTextAll(".kb-undo-toast");
   assert.ok(
     toastText.includes("Card deleted"),
     `Toast should mention "Card deleted": ${toastText}`
   );
   assert.equal(domTotal(".kb-undo-btn"), "1", "Undo button should exist");
+
+  // The board draws it at the bottom of its own view, clear of the header
+  // (an Obsidian Notice sat over the header on phones).
+  const pos = evalFn(() => {
+    const toast = document.querySelector(".kb-undo-toast")!;
+    const leaf = toast.closest(".workspace-leaf-content");
+    const view = toast.closest(".kb-view")?.getBoundingClientRect();
+    const header = leaf?.querySelector(".view-header")?.getBoundingClientRect();
+    const r = toast.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, height: r.height, viewBottom: view?.bottom ?? null, headerBottom: header?.bottom ?? null };
+  });
+  assert.ok(pos.viewBottom !== null && pos.headerBottom !== null && pos.height > 0, `toast not in a board view: ${JSON.stringify(pos)}`);
+  assert.ok(
+    pos.top >= pos.headerBottom! && pos.bottom <= pos.viewBottom! && pos.viewBottom! - pos.bottom <= 40,
+    `toast is not at the bottom of the view: ${JSON.stringify(pos)}`
+  );
 
   // Click Undo
   evaluate("document.querySelector('.kb-undo-btn').click()");
@@ -2171,8 +2187,8 @@ test("archive card: archive, undo, re-archive, then restore", () => {
     // Archive gamma, then undo
     openCardMenu("gamma");
     clickMenuItem("Archive card");
-    waitForDom(".kb-undo-notice", "1", 3000);
-    const toastText = domTextAll(".kb-undo-notice");
+    waitForDom(".kb-undo-toast", "1", 3000);
+    const toastText = domTextAll(".kb-undo-toast");
     assert.ok(toastText.includes("Card archived"), `Unexpected toast: ${toastText}`);
     evaluate("document.querySelector('.kb-undo-btn').click()");
     waitFor(
@@ -2230,8 +2246,8 @@ test("lane delete shows undo toast and restores lane with cards", () => {
   waitFor('dev:dom selector=".kb-lane" total', (o) => o.includes("1"), 5000);
   waitFor(`read path="${ACTIONS_PATH}"`, (c) => !c.includes("## Two"), 8000);
 
-  waitForDom(".kb-undo-notice", "1", 3000);
-  const toastText = domTextAll(".kb-undo-notice");
+  waitForDom(".kb-undo-toast", "1", 3000);
+  const toastText = domTextAll(".kb-undo-toast");
   assert.ok(toastText.includes('List "Two" deleted'), `Unexpected toast: ${toastText}`);
   evaluate("document.querySelector('.kb-undo-btn').click()");
   waitFor('dev:dom selector=".kb-lane" total', (o) => o.includes("2"), 5000);

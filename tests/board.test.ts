@@ -997,6 +997,18 @@ describe("Lane title editing", () => {
 
 // ── Undo toast ──────────────────────────────────────────
 
+/** The board's undo toast, once Svelte has drawn it; null when none is shown. */
+async function undoToast(container: HTMLElement) {
+  await tick();
+  return container.querySelector<HTMLElement>(".kb-undo-toast");
+}
+
+async function clickUndo(container: HTMLElement) {
+  const toast = await undoToast(container);
+  expect(toast).toBeTruthy();
+  await fireEvent.click(toast!.querySelector(".kb-undo-btn")!);
+}
+
 describe("Undo toast", () => {
   async function openCardMenu(container: HTMLElement, itemIndex = 0) {
     const menuBtns = container.querySelectorAll(".kb-item .kb-menu-btn");
@@ -1005,22 +1017,70 @@ describe("Undo toast", () => {
     return Menu.instances[before];
   }
 
-  function latestNotice() {
-    return Notice.instances[Notice.instances.length - 1];
-  }
-
   test("delete card shows undo toast with Undo button", async () => {
     const { container } = renderBoard();
     const menu = await openCardMenu(container, 0);
     menu.findItem("Delete card")!._onClick!();
 
-    const notice = latestNotice();
-    expect(notice).toBeTruthy();
-    expect(notice.noticeEl.textContent).toContain("Card deleted");
-    expect(notice.noticeEl.querySelector(".kb-undo-btn")).toBeTruthy();
+    const toast = await undoToast(container);
+    expect(toast).toBeTruthy();
+    expect(toast!.textContent).toContain("Card deleted");
+    expect(toast!.querySelector(".kb-undo-btn")).toBeTruthy();
   });
 
-  test("clicking Undo restores the deleted card", async () => {
+  // Round 2 of the Android pass, finding 3: an Obsidian Notice sits over the
+  // view header on a phone for its seven seconds. The toast is the board's
+  // own, drawn in the view outside the scrolling lists (styles.css puts it
+  // at the bottom).
+  test("the toast is drawn in the view, outside the lists, and is not a Notice", async () => {
+    const { container } = renderBoard();
+    const menu = await openCardMenu(container, 0);
+    menu.findItem("Delete card")!._onClick!();
+
+    const toast = (await undoToast(container))!;
+    expect(Notice.instances).toHaveLength(0);
+    expect(toast.closest(".kb-board")).toBeNull();
+    const region = toast.closest(".kb-toast-region")!;
+    expect(region.parentElement).toBe(container.querySelector(".kb-board")!.parentElement);
+    // Announced as it appears, and its actions are ordinary buttons.
+    expect(region.getAttribute("role")).toBe("status");
+    const undo = toast.querySelector<HTMLButtonElement>(".kb-undo-btn")!;
+    expect(undo.tagName).toBe("BUTTON");
+    expect(undo.tabIndex).toBe(0);
+    expect(toast.querySelector(".kb-undo-dismiss")!.getAttribute("aria-label")).toBe("Dismiss");
+  });
+
+  test("the toast goes after seven seconds and its undo with it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { container, onChange } = renderBoard();
+      const menu = await openCardMenu(container, 0);
+      menu.findItem("Delete card")!._onClick!();
+      const calls = onChange.mock.calls.length;
+
+      vi.advanceTimersByTime(6900);
+      expect(await undoToast(container)).toBeTruthy();
+      vi.advanceTimersByTime(100);
+      expect(await undoToast(container)).toBeNull();
+      expect(onChange.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("Dismiss closes the toast without undoing", async () => {
+    const { container, onChange } = renderBoard();
+    const menu = await openCardMenu(container, 0);
+    menu.findItem("Delete card")!._onClick!();
+    const calls = onChange.mock.calls.length;
+
+    await fireEvent.click((await undoToast(container))!.querySelector(".kb-undo-dismiss")!);
+
+    expect(await undoToast(container)).toBeNull();
+    expect(onChange.mock.calls.length).toBe(calls);
+  });
+
+  test("clicking Undo restores the deleted card and closes the toast", async () => {
     const { container, onChange } = renderBoard();
     const menu = await openCardMenu(container, 0);
     menu.findItem("Delete card")!._onClick!();
@@ -1029,14 +1089,13 @@ describe("Undo toast", () => {
     let updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.lanes[0].items).toHaveLength(1);
 
-    // Click Undo
-    const btn = latestNotice().noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement;
-    btn.click();
+    await clickUndo(container);
 
     // Board is restored
     updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.lanes[0].items).toHaveLength(2);
     expect(updated.lanes[0].items.map((i) => i.title)).toEqual(["Task A", "Task B"]);
+    expect(await undoToast(container)).toBeNull();
   });
 
   test("delete lane shows undo toast and restores on click", async () => {
@@ -1045,13 +1104,12 @@ describe("Undo toast", () => {
     await fireEvent.click(menuBtns[0]);
     Menu.instances[Menu.instances.length - 1].findItem("Delete list")!._onClick!();
 
-    const notice = latestNotice();
-    expect(notice.noticeEl.textContent).toContain('"To Do" deleted');
+    expect((await undoToast(container))!.textContent).toContain('"To Do" deleted');
 
     let updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.lanes).toHaveLength(1);
 
-    (notice.noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    await clickUndo(container);
 
     updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.lanes).toHaveLength(2);
@@ -1064,13 +1122,12 @@ describe("Undo toast", () => {
     const menu = await openCardMenu(container, 0);
     menu.findItem("Archive card")!._onClick!();
 
-    const notice = latestNotice();
-    expect(notice.noticeEl.textContent).toContain("Card archived");
+    expect((await undoToast(container))!.textContent).toContain("Card archived");
 
     let updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.archive).toHaveLength(1);
 
-    (notice.noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    await clickUndo(container);
 
     updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.archive).toHaveLength(0);
@@ -1091,13 +1148,12 @@ describe("Undo toast", () => {
     const menu = Menu.instances[before];
     menu.findItem("Delete card")!._onClick!();
 
-    const notice = latestNotice();
-    expect(notice.noticeEl.textContent).toContain("Card deleted");
+    expect((await undoToast(container))!.textContent).toContain("Card deleted");
 
     let updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.archive).toHaveLength(0);
 
-    (notice.noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    await clickUndo(container);
 
     updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.archive).toHaveLength(1);
@@ -1115,7 +1171,7 @@ describe("Undo toast", () => {
     await fireEvent.input(doneInput, { target: { value: "Added later" } });
     await fireEvent.keyDown(doneInput, { key: "Enter" });
 
-    (latestNotice().noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    await clickUndo(container);
 
     const updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     // Deleted card came back at its original position...
@@ -1141,25 +1197,60 @@ describe("Undo toast", () => {
     const menu = await openCardMenu(container, 1);
     menu.findItem("Delete card")!._onClick!();
 
-    (latestNotice().noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    await clickUndo(container);
 
     const updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
     expect(updated.lanes[0].items.map((i) => i.title)).toEqual(["First", "Middle", "Last"]);
   });
 
-  test("a second destructive action hides the prior toast", async () => {
-    const { container } = renderBoard();
-    const menu1 = await openCardMenu(container, 0);
-    menu1.findItem("Delete card")!._onClick!();
-    const first = latestNotice();
-    expect(first.hidden).toBe(false);
+  // As with the Notice it replaces: the second toast takes the first's
+  // place, with its own seven seconds, and the first undo is not offered.
+  test("a second destructive action replaces the prior toast and restarts the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const { container, onChange } = renderBoard();
+      const menu1 = await openCardMenu(container, 0);
+      menu1.findItem("Delete card")!._onClick!();
+      const first = (await undoToast(container))!;
 
-    await new Promise((r) => setTimeout(r, 10));
-    const menu2 = await openCardMenu(container, 0); // Task B is now index 0
-    menu2.findItem("Delete card")!._onClick!();
+      vi.advanceTimersByTime(5000);
+      const menu2 = await openCardMenu(container, 0); // Task B is now index 0
+      menu2.findItem("Delete card")!._onClick!();
 
-    expect(first.hidden).toBe(true);
-    expect(latestNotice()).not.toBe(first);
+      const second = (await undoToast(container))!;
+      expect(second).not.toBe(first);
+      expect(first.isConnected).toBe(false);
+      expect(container.querySelectorAll(".kb-undo-toast")).toHaveLength(1);
+
+      vi.advanceTimersByTime(5000);
+      expect(await undoToast(container)).toBe(second);
+
+      // Its Undo restores only the second card.
+      await fireEvent.click(second.querySelector(".kb-undo-btn")!);
+      const updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
+      expect(updated.lanes[0].items.map((i) => i.title)).toEqual(["Task B"]);
+
+      vi.advanceTimersByTime(7000);
+      expect(await undoToast(container)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the toast goes when the board is destroyed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { container, unmount } = renderBoard();
+      const menu = await openCardMenu(container, 0);
+      menu.findItem("Delete card")!._onClick!();
+      expect(await undoToast(container)).toBeTruthy();
+
+      unmount();
+      expect(container.querySelector(".kb-undo-toast")).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -1174,10 +1265,6 @@ describe("Undo toast", () => {
  */
 describe("Undo conflicts", () => {
   type MockMenuItem = MenuItem;
-
-  function latestNotice() {
-    return Notice.instances[Notice.instances.length - 1];
-  }
 
   function liveIds(board: BoardType) {
     return [
@@ -1213,12 +1300,11 @@ describe("Undo conflicts", () => {
       { showArchive: true }
     );
     await archiveFirstCard(container);
-    const notice = latestNotice();
+    expect(await undoToast(container)).toBeTruthy();
 
     (await openArchiveMenu(container)).findItem("Restore card")!._onClick!();
-    await tick();
 
-    expect(notice.hidden).toBe(true);
+    expect(await undoToast(container)).toBeNull();
   });
 
   test("archive → restore → Undo does not duplicate the card", async () => {
@@ -1235,14 +1321,14 @@ describe("Undo conflicts", () => {
       { showArchive: true }
     );
     await archiveFirstCard(container);
-    const notice = latestNotice();
+    const btn = (await undoToast(container))!.querySelector<HTMLButtonElement>(".kb-undo-btn")!;
 
     (await openArchiveMenu(container)).findItem("Restore card")!._onClick!();
     await tick();
 
     // The toast is gone from the UI by now; clicking the stale button is the
     // worst case the guard inside the closure has to survive.
-    (notice.noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    btn.click();
     await tick();
 
     const updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
@@ -1254,7 +1340,7 @@ describe("Undo conflicts", () => {
   test("archive → restore to another list → Undo does not duplicate the card", async () => {
     const { container, onChange } = renderBoard(undefined, { showArchive: true });
     await archiveFirstCard(container);
-    const notice = latestNotice();
+    const btn = (await undoToast(container))!.querySelector<HTMLButtonElement>(".kb-undo-btn")!;
 
     const restoreItem = (await openArchiveMenu(container)).findItem("Restore to list")!;
     const subItems = restoreItem._submenu!.items.filter(
@@ -1264,7 +1350,7 @@ describe("Undo conflicts", () => {
     subItems[1]._onClick!();
     await tick();
 
-    (notice.noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    btn.click();
     await tick();
 
     const updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;
@@ -1287,14 +1373,15 @@ describe("Undo conflicts", () => {
       { showArchive: true }
     );
     await archiveFirstCard(container);
-    const notice = latestNotice();
+    const first = (await undoToast(container))!;
 
     (await openArchiveMenu(container)).findItem("Delete card")!._onClick!();
-    await tick();
 
     // A fresh "Card deleted" toast replaced it; the old one must be inert.
-    expect(notice.hidden).toBe(true);
-    (notice.noticeEl.querySelector(".kb-undo-btn") as HTMLButtonElement).click();
+    const second = (await undoToast(container))!;
+    expect(second).not.toBe(first);
+    expect(first.isConnected).toBe(false);
+    first.querySelector<HTMLButtonElement>(".kb-undo-btn")!.click();
     await tick();
 
     const updated = onChange.mock.calls[onChange.mock.calls.length - 1][0] as BoardType;

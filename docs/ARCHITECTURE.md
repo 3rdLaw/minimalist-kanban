@@ -60,7 +60,7 @@ The plugin intercepts `setViewState` on all workspace leaves so that opening suc
 | `types.ts` | TypeScript interfaces: `Board`, `Lane`, `Item`, plus `generateId()`. |
 | `settings.ts` | `KBSettings` interface, defaults, and `PluginSettingTab` implementation. Four settings: show checkboxes, enter-key behavior, prepend new cards, show archive list. |
 | `sortable.ts` | Thin wrapper (`getSortable()`) that returns either the real SortableJS constructor or a test mock injected via `window.__TEST_SORTABLE__`. |
-| `Board.svelte` | Top-level Svelte component. Owns the `board` data, creates a lane-level SortableJS instance for drag-reordering lanes, and dispatches `onChange` to persist changes. Handles all lane/item events and the card context menu (edit, duplicate, move, archive, delete, new note from card). |
+| `Board.svelte` | Top-level Svelte component. Owns the `board` data, creates a lane-level SortableJS instance for drag-reordering lanes, and dispatches `onChange` to persist changes. Handles all lane/item events and the card context menu (edit, duplicate, move, archive, delete, new note from card), and draws the undo toast for a delete or archive at the bottom of the view. |
 | `Lane.svelte` | Renders a single lane: title (inline-editable), item list, and a footer textarea for adding cards. Creates an item-level SortableJS instance with `group: "kb-items"` for cross-lane drag-and-drop. Undoes SortableJS DOM mutations in `onEnd` so Svelte stays in control of the DOM. |
 | `Item.svelte` | Renders a single card. Inline title editing, optional checkbox, and a three-dot context menu button. |
 | `svelte-shims.d.ts` | Ambient type declarations so TypeScript accepts `.svelte` imports. |

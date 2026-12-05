@@ -1,5 +1,6 @@
 import { afterEach, describe, test, expect, vi } from "vitest";
 import { fireEvent } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { KanbanView, KANBAN_VIEW_TYPE } from "../src/KanbanView";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { Notice, TFile } from "obsidian";
@@ -234,12 +235,12 @@ describe("KanbanView", () => {
         .map((m: any) => m.findItem("Archive card"))
         .find(Boolean)
         ._onClick();
-      const undo = Notice.instances[Notice.instances.length - 1];
-      expect(undo.hidden).toBe(false);
+      await tick();
+      expect(view.contentEl.querySelector(".kb-undo-toast")).toBeTruthy();
 
       view.setViewData(view.getViewData().replace("- [x] Task B\n", "- [x] Task B\n- [ ] Task C\n"), false);
 
-      expect(undo.hidden).toBe(true);
+      expect(view.contentEl.querySelector(".kb-undo-toast")).toBeNull();
     });
 
     async function openCardMenu(view: KanbanView, index: number) {

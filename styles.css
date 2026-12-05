@@ -1,4 +1,6 @@
+/* Positioned for the undo toast (.kb-toast-region); on mobile it is anyway. */
 .kb-view {
+  position: relative;
   overflow: hidden;
 }
 
@@ -428,12 +430,57 @@
   border-radius: var(--input-radius);
 }
 
-/* Undo toast */
+/* Undo toast. Drawn by the board at the bottom of its own view, not as an
+   Obsidian Notice: on a phone a Notice sits over the view header for its 7s.
+   It looks like a Notice (Obsidian's colours, including its fixed text
+   colour on the message background). */
 
-.kb-undo-notice {
+.kb-toast-region {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: var(--layer-popover);
+}
+
+/* On a phone the view runs under Obsidian's floating navigation bar, whose
+   height (with the safe-area inset) Obsidian publishes as
+   --view-bottom-spacing; with the keyboard up it goes negative, as the view
+   already ends at the keyboard. 64px, the board's own clearance, where an
+   older Obsidian does not set it. */
+.is-phone .kb-toast-region {
+  bottom: calc(max(var(--view-bottom-spacing, 64px), 0px) + 16px);
+}
+
+.kb-undo-toast {
   display: flex;
   align-items: center;
   gap: 12px;
+  max-width: min(400px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius-m);
+  background-color: var(--background-modifier-message);
+  box-shadow: 0 2px 8px var(--background-modifier-box-shadow);
+  color: #fafafa;
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  pointer-events: auto;
+}
+
+.kb-undo-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kb-view button.kb-undo-dismiss {
+  flex-shrink: 0;
+  color: inherit;
+  opacity: 0.8;
 }
 
 .kb-undo-btn,

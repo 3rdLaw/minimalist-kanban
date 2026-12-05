@@ -212,7 +212,7 @@ closing Escape, leaving the card editor open, and the *next* test's wait for
 `.kb-item-edit` matched the stale one and timed out. One flake became two
 failures, and the second named an innocent test.
 
-Toasts (`.kb-undo-notice`) are deliberately left alone — they expire on their
+Toasts (`.kb-undo-toast`) are deliberately left alone — they expire on their
 own, and the archive/undo tests need the plugin's own bookkeeping intact.
 
 ### 7. Don't spawn a process per command — the bridge
@@ -395,7 +395,7 @@ tidies it, and prints the path under the FAIL line:
 
 The JSON holds the error, the active leaf and every leaf (view type, file,
 visible), body classes, open `.modal`/`.menu`/`.notice`/`.kb-draft-notice`/
-`.kb-undo-notice` (count and trimmed text), the open editors with their values,
+`.kb-undo-toast` (count and trimmed text), the open editors with their values,
 the focused element, `document.hasFocus()`, and the visible `.kb-board`'s
 outerHTML capped at 20k characters. The PNG is a real screenshot from
 Electron's `webContents.capturePage()`, run inside the renderer: it reads the

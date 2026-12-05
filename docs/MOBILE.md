@@ -37,6 +37,10 @@ In landscape on a phone (emulator, Obsidian 1.15.1: screen 412 CSS px tall, Gboa
 
 On phones, Obsidian renders floating navigation icons at the bottom of the viewport (`.mobile-navbar`). `.is-phone .kb-board` has `padding-bottom: 64px` to keep lane content above them. Measured on the emulator (Obsidian 1.15.1, Pixel 6 size, keyboard down): the navbar's top is at y=841 CSS px and the add-card box under a full list ends at y=838, so the clearance is 3px. Without the padding the box ends at y=886, under the navbar, and its taps land on the navbar's buttons (the Android suite checks this; `MOBILE_MUTATION=no-phone-padding` proves it can fail).
 
+### The undo toast
+
+The undo toast (Delete or Archive, then Undo for 7s) is drawn by the board inside its own view (`.kb-toast-region`), not as an Obsidian `Notice`: on a phone Obsidian puts notices at the top of the screen, over the floating view header, so its title and buttons were covered for the toast's 7s (Android pass, round 2). The toast sits 16px above the bottom of the view, plus Obsidian's own `--view-bottom-spacing` on phones, which Obsidian (1.12+, read from its stylesheet) sets to the floating navigation bar's height plus the bottom safe-area inset, minus the keyboard height. With the keyboard up that goes negative and is clamped to 0, as the view already ends at the keyboard in portrait. In landscape the view does not shrink as far as the keyboard (above), so a toast shown with the keyboard up there can be under it; deletes come from a menu, normally with the keyboard down. Where an older Obsidian does not set the variable, 64px is used, the board's own bottom padding.
+
 ## Reading the keyboard height
 
 The viewport APIs never report the keyboard, but Obsidian does: it publishes the soft-keyboard height on the root element as the CSS custom property `--keyboard-height`, and caps its own UI with `body.is-mobile .app-container { max-height: calc(100vh - var(--keyboard-height)) }`. Measured on an Android phone: keyboard down, `--keyboard-height: 0px` and `visualViewport.height` 923; keyboard up, `--keyboard-height: 378.2875px` and `visualViewport.height` still 923.

@@ -22,8 +22,14 @@
   // boards. A card dropped on another board can't be moved there (handleItemMove
   // only knows this board's lanes) and snaps back, so don't offer the drop.
   const dragGroup = `kb-items-${generateId()}`;
-  let undoNotice = null;
-  let undoSubjectId = null;
+  /**
+   * The undo toast on show: `{ message, undo, subjectId }`, or null. It is
+   * drawn by this component at the bottom of the view rather than as an
+   * Obsidian Notice, which on a phone sits over the view's header.
+   */
+  let toast = null;
+  let toastTimer = null;
+  const UNDO_TOAST_MS = 7000;
   // Card and archive menus close over the lane and card objects they were
   // opened on. Once the board is replaced those objects are no longer on
   // screen, and acting on them would save a card twice or drop it, so the
@@ -122,9 +128,7 @@
   }
 
   function retireBoardState() {
-    undoNotice?.hide();
-    undoNotice = null;
-    undoSubjectId = null;
+    hideToast();
     openMenu?.hide();
     openMenu = null;
   }
@@ -141,38 +145,37 @@
    * restored by hand, and clicking it would do nothing.
    */
   function invalidateUndo(subjectId) {
-    if (undoSubjectId !== null && undoSubjectId === subjectId) {
-      undoNotice?.hide();
-      undoNotice = null;
-      undoSubjectId = null;
+    if (toast && toast.subjectId !== null && toast.subjectId === subjectId) {
+      hideToast();
     }
   }
 
   // `undo` reverses just the action that triggered the toast, so other
   // changes made while the toast is visible are kept. `subjectId` is the
-  // card or list the undo would restore; see invalidateUndo.
+  // card or list the undo would restore; see invalidateUndo. A new toast
+  // replaces the one on show, whose undo is then no longer offered.
   function showUndoToast(message, undo, subjectId = null) {
-    undoNotice?.hide();
-    undoSubjectId = subjectId;
-    const notice = new Notice("", 7000);
-    undoNotice = notice;
-    const el = notice.noticeEl;
-    el.replaceChildren();
-    el.classList.add("kb-undo-notice");
-    el.createSpan({ text: message });
-    const btn = el.createEl("button", { cls: "kb-undo-btn", text: "Undo" });
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      undo();
-      board = board;
-      save();
-      notice.hide();
-      if (undoNotice === notice) {
-        undoNotice = null;
-        undoSubjectId = null;
-      }
-    });
-    el.appendChild(btn);
+    hideToast();
+    toast = { message, undo, subjectId };
+    toastTimer = window.setTimeout(hideToast, UNDO_TOAST_MS);
+  }
+
+  function hideToast() {
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    toastTimer = null;
+    toast = null;
+  }
+
+  function runUndo(e) {
+    // Only the toast on show can act. The button of one already replaced or
+    // closed is out of the document, and must not run the undo of the toast
+    // that replaced it.
+    if (!toast || !e.currentTarget.isConnected) return;
+    const { undo } = toast;
+    hideToast();
+    undo();
+    board = board;
+    save();
   }
 
   /**
@@ -619,4 +622,19 @@
   <div class="kb-add-lane">
     <button class="kb-add-lane-btn" on:click={addLane}>+ Add List</button>
   </div>
+</div>
+<!-- Outside .kb-board so it does not scroll with the lists. The live region
+     is always there, so a toast appearing in it is announced. -->
+<div class="kb-toast-region" role="status" aria-live="polite">
+  {#if toast}
+    {#key toast}
+      <div class="kb-undo-toast">
+        <span class="kb-undo-message">{toast.message}</span>
+        <button class="kb-undo-btn" on:click={runUndo}>Undo</button>
+        <button class="kb-undo-dismiss clickable-icon" aria-label="Dismiss" on:click={hideToast}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+    {/key}
+  {/if}
 </div>

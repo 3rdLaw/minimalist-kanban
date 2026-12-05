@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-36 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+37 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; `Code.md`: a card with a fenced code
 block and two plain cards; two plain notes for link suggestions).
@@ -134,6 +134,9 @@ background")
 36. A code block card shows no copy button, the code and the card end
     inside the card's own box, a hit test where the button was lands on the
     code, and a tap there opens the card's editor.
+37. The undo toast after Delete card sits below the floating view header
+    (each header button still takes its own taps), inside the view and
+    above the floating navigation bar; a tap on Undo restores the card.
 
 ### Expected failures, quarantine and mutations
 

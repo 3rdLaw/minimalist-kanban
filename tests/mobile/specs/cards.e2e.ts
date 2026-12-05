@@ -13,6 +13,7 @@ import {
   screenshot,
   section,
   tap,
+  waitForFile,
   type Pt,
 } from "./helpers";
 
@@ -28,6 +29,42 @@ function centreOf(selector: string): Promise<Pt | null> {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, selector);
+}
+
+/** The visible element matching `selector` whose text is `text`: its centre. */
+function byText(selector: string, text: string): Promise<Pt | null> {
+  return browser.execute(
+    (sel, t) => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>(sel)).find(
+        (e) => e.textContent?.trim() === t && e.offsetParent !== null,
+      );
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    },
+    selector,
+    text,
+  );
+}
+
+async function waitFor<T>(fn: () => Promise<T | null | false>, what: string, timeout = 10_000): Promise<T> {
+  let v: T | null | false = null;
+  await browser.waitUntil(async () => !!(v = await fn()), { timeout, interval: 100, timeoutMsg: what });
+  return v as T;
+}
+
+/** Taps ⋮ on card `title`, then the menu item `item`. */
+async function cardMenuAction(title: string, item: string): Promise<void> {
+  const btn = await browser.execute((t) => {
+    const card = Array.from(document.querySelectorAll(".kb-test-leaf .kb-item")).find(
+      (el) => el.querySelector(".kb-item-title")?.textContent?.trim() === t,
+    );
+    const r = card?.querySelector(".kb-menu-btn")?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }, title);
+  assert.ok(btn, `no menu button on "${title}"`);
+  await tap(btn);
+  await tap(await waitFor(() => byText(".menu-item-title", item), `no menu item "${item}"`));
 }
 
 describe("Cards on Android", function () {
@@ -130,5 +167,61 @@ describe("Cards on Android", function () {
     await keyboardUp();
     const value = await browser.execute(() => (document.activeElement as HTMLTextAreaElement | null)?.value ?? null);
     assert.equal(value, "Code block\n```\nconst x = 1;\n```");
+  });
+
+  // Round 2, finding 3: the undo toast was an Obsidian Notice, which on a
+  // phone covers the floating view header (title, Toggle markdown view, More
+  // options) for its seven seconds. The board now draws it at the bottom of
+  // its view, above the floating navigation bar.
+  it("shows the undo toast at the bottom of the board, clear of the header and the navigation bar", async function () {
+    await openBoard(BOARD, 3);
+    await cardMenuAction("Walk the dog", "Delete card");
+    await waitForFile(BOARD, (t) => !t.includes("Walk the dog"), "card not deleted");
+    await waitFor(() => browser.execute(() => !!document.querySelector(".kb-test-leaf .kb-undo-toast")), "no undo toast");
+    const m = await browser.execute(() => {
+      const leaf = document.querySelector(".kb-test-leaf")!;
+      const toast = leaf.querySelector(".kb-undo-toast")!;
+      const r = (el: Element | null) => {
+        const b = el?.getBoundingClientRect();
+        return b ? { top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
+      };
+      // Every header button still gets its own taps.
+      const actions = Array.from(leaf.querySelectorAll<HTMLElement>(".view-header .clickable-icon"))
+        .filter((a) => a.offsetParent !== null)
+        .map((a) => {
+          const b = a.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return { label: a.getAttribute("aria-label"), own: !!hit && a.contains(hit) };
+        });
+      const undo = leaf.querySelector(".kb-undo-btn")!.getBoundingClientRect();
+      const undoHit = document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2);
+      const navbar = Array.from(document.querySelectorAll(".mobile-navbar")).find(
+        (n) => (n as HTMLElement).offsetParent !== null || getComputedStyle(n).position === "fixed",
+      );
+      return {
+        toast: r(toast),
+        header: r(leaf.querySelector(".view-header")),
+        view: r(leaf.querySelector(".kb-view")),
+        navbar: r(navbar ?? null),
+        actions,
+        undoHit: undoHit?.closest(".kb-undo-btn") ? "undo" : `${undoHit?.tagName}.${undoHit?.className}`,
+        innerHeight: window.innerHeight,
+      };
+    });
+    console.log("undo toast:", JSON.stringify(m));
+    await screenshot("undo-toast-position");
+    assert.ok(m.toast && m.header && m.view, "toast, header or view not found");
+    assert.ok(m.toast.top >= m.header.bottom, `the toast (from ${m.toast.top}) covers the header (to ${m.header.bottom})`);
+    assert.ok(m.toast.bottom <= m.view.bottom && m.toast.bottom <= m.innerHeight, `the toast ends at ${m.toast.bottom}, outside the view`);
+    if (m.navbar) {
+      assert.ok(m.toast.bottom <= m.navbar.top, `the toast (to ${m.toast.bottom}) is under the navigation bar (from ${m.navbar.top})`);
+    }
+    assert.ok(m.actions.length > 0, "no header buttons found");
+    assert.deepEqual(m.actions.filter((a) => !a.own), [], "header buttons covered");
+    assert.equal(m.undoHit, "undo", "the Undo button is covered");
+
+    await tap(await waitFor(() => centreOf(".kb-test-leaf .kb-undo-btn"), "no Undo button"));
+    const saved = await waitForFile(BOARD, (t) => section(t, "To Do").includes("Walk the dog"), "Undo did not restore the card");
+    assert.deepEqual(section(saved, "To Do"), ["Buy milk", "Walk the dog"]);
   });
 });
