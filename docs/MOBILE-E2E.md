@@ -275,6 +275,16 @@ as `MOBILE_QUARANTINE` and `MOBILE_MUTATION` pass through to the specs.
 the guest's 1-minute load average to drop below 4 before returning. The first
 time, it then saves a snapshot named `settled`; later starts resume from it.
 
+Each boot writes its own log under `~/.cache/obsidian-e2e/emulator-logs/` (the
+newest 20 are kept; `/tmp/obsidian-emulator.log` links to the latest), so an
+emulator that dies leaves its last output behind. When a run fails and no
+emulator is listed afterwards, `run.mjs` prints "THE EMULATOR DIED DURING THIS
+RUN" and the tail of that log (`emulator.sh last-log [lines]`): the step errors
+above it ("invalid session id", "device not found") are consequences, not test
+results. `emulator.sh stop` waits for the emulator to go; one that ignores
+`adb emu kill` gets SIGTERM and then SIGKILL on that AVD's qemu, so the lock
+is never released over a live emulator.
+
 Measured on a 16 GB laptop (8 GB of it in use by other things):
 
 | step | time |

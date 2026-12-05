@@ -177,6 +177,14 @@ function runLocked(wdioArgs) {
       if (s.status !== 0 || interrupted) return s.status || 1;
     }
     const t = spawnSync("npm", ["--prefix", HERE, "test", "--", ...wdioArgs], { stdio: "inherit" });
+    // A failed run with no emulator left: it died under the tests, and every
+    // later error ("invalid session id", "device not found") is a consequence.
+    // Say so, with what the emulator logged last, instead of leaving a page of
+    // step errors to be read as test failures.
+    if (t.status !== 0 && !interrupted && !emulatorRunning(adb)) {
+      console.log("mobile: THE EMULATOR DIED DURING THIS RUN; the failures above are not test results");
+      spawnSync(emulatorSh, ["last-log", "40"], { stdio: "inherit" });
+    }
     return interrupted ? 130 : (t.status ?? 1);
   } finally {
     if (!wasRunning) {
