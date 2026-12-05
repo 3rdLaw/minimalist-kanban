@@ -448,9 +448,10 @@
 
 /* On a phone the view runs under Obsidian's floating navigation bar, whose
    height (with the safe-area inset) Obsidian publishes as
-   --view-bottom-spacing; with the keyboard up it goes negative, as the view
-   already ends at the keyboard. 64px, the board's own clearance, where an
-   older Obsidian does not set it. */
+   --view-bottom-spacing. With the keyboard up the navigation bar is hidden
+   but the variable stays at 52px (measured, Obsidian 1.15.1), so the toast
+   sits 68px above the keyboard; max() guards against a negative value.
+   64px, the board's own clearance, where an older Obsidian does not set it. */
 .is-phone .kb-toast-region {
   bottom: calc(max(var(--view-bottom-spacing, 64px), 0px) + 16px);
 }
