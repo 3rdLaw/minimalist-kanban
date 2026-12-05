@@ -310,4 +310,20 @@ describe("Cards on Android", function () {
     }));
     assert.deepEqual(left, { editors: 0, notices: 0 });
   });
+
+  // A task checkbox in a card's rendered Markdown ticked on screen once taps
+  // reached the card, but nothing saved it. It opens the editor instead.
+  it("opens a card's editor with a tap on a task checkbox in its text, which does not tick on screen only", async function () {
+    await openBoard(CODE, 1);
+    const box = await waitFor(() => centreOf(".kb-test-leaf .task-list-item-checkbox"), "no task checkbox rendered");
+    const before = await obsidianPage.read(CODE);
+    await tap(box);
+    await keyboardUp();
+    const state = await browser.execute(() => {
+      const el = document.activeElement as HTMLTextAreaElement;
+      return { cls: el.className, value: el.value, ticked: document.querySelectorAll(".kb-test-leaf .task-list-item-checkbox:checked").length };
+    });
+    assert.deepEqual(state, { cls: "kb-item-edit", value: "Subtasks\n- [ ] sub task", ticked: 0 });
+    assert.equal(await obsidianPage.read(CODE), before, "the tap changed the file");
+  });
 });

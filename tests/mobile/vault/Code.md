@@ -9,3 +9,5 @@ kanban-plugin: board
   ```
 - Next card
 - See [[Project plan]]
+- Subtasks
+  - [ ] sub task

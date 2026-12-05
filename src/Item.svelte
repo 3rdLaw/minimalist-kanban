@@ -139,9 +139,12 @@
   let cardEl;
 
   // Anything in the card that acts for itself: the ⋮ button, the checkbox,
-  // and links, buttons and checkboxes in the rendered Markdown. A tag is
-  // left out: a tap on one opens the editor, as it always has.
-  const OWN_CLICKS = "a:not(.tag), button, input, textarea, select, label, summary, [contenteditable]";
+  // and links and buttons in the rendered Markdown. A tag is left out: a tap
+  // on one opens the editor, as it always has. So is a task checkbox in the
+  // rendered Markdown: nothing saves its state, so letting it tick would show
+  // a done task the file does not have; the editor is where it can be ticked.
+  const OWN_CLICKS =
+    "a:not(.tag), button, input:not(.task-list-item-checkbox), textarea, select, label, summary, [contenteditable]";
 
   // A tap or click anywhere else on the card opens its editor, not only on
   // its line of text: on a phone most of a short card is the height of the

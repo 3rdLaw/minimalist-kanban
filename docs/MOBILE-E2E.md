@@ -20,10 +20,10 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-40 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+41 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; `Code.md`: a card with a fenced code
-block, a plain card and one with a link; two plain notes for link suggestions).
+block, a plain card, one with a link and one with a sub-task; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
 `NATIVE_APP` context (taps, swipes, long-press drags, holds at the screen
 edge); Enter is Gboard's own key; external changes are vault writes
@@ -145,6 +145,8 @@ background")
     drag of 4px that stays inside the tap slop, which Chrome for Android
     ends with a click on the card.
 40. A tap on a link in a card follows it and opens no editor.
+41. A tap on a task checkbox in a card's text opens the card's editor on
+    its text, and neither ticks the box on screen nor changes the file.
 
 ### Expected failures, quarantine and mutations
 

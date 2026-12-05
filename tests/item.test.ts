@@ -107,7 +107,7 @@ describe("Item", () => {
       expect(container.querySelector(".kb-item-edit")).toBeNull();
     });
 
-    test("on a link, a checkbox or a button in the rendered Markdown does not open the editor; on a tag it does", async () => {
+    test("on a link or a button in the rendered Markdown does not open the editor; on a tag or a task checkbox it does", async () => {
       const spy = vi
         .spyOn(MarkdownRenderer, "render")
         .mockImplementation((_app, _md, el: HTMLElement) => {
@@ -120,14 +120,20 @@ describe("Item", () => {
           return Promise.resolve();
         });
       try {
-        const { container } = renderItem({ title: "mixed" });
-        await new Promise((r) => setTimeout(r, 10));
-        for (const sel of ["a.footnote-link", ".task-list-item-checkbox", ".kb-item-title > button"]) {
+        const cases: [string, boolean][] = [
+          ["a.footnote-link", false],
+          [".kb-item-title > button", false],
+          ["a.tag", true],
+          // Nothing would save a tick there, so it must not look ticked.
+          [".task-list-item-checkbox", true],
+        ];
+        for (const [sel, opens] of cases) {
+          const { container, unmount } = renderItem({ title: "mixed" });
+          await new Promise((r) => setTimeout(r, 10));
           await fireEvent.click(container.querySelector(sel)!);
-          expect(container.querySelector(".kb-item-edit"), sel).toBeNull();
+          expect(!!container.querySelector(".kb-item-edit"), sel).toBe(opens);
+          unmount();
         }
-        await fireEvent.click(container.querySelector("a.tag")!);
-        expect(container.querySelector(".kb-item-edit")).toBeTruthy();
       } finally {
         spy.mockRestore();
       }
