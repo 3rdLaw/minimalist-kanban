@@ -333,6 +333,75 @@ describe("Lane", () => {
     });
   });
 
+  // A tap anywhere on a card opens its editor (Android pass, round 2,
+  // finding 4); the click a drag can end in must not. SortableJS's own
+  // guard against it is off on Chrome for Android.
+  describe("a click that ends a card drag", () => {
+    function renderForDrag() {
+      const { container } = render(Lane, {
+        props: { lane: makeLane(), settings: defaultSettings, app: {}, viewComponent: null, filePath: "test.md", laneIndex: 0, laneCount: 1 },
+      });
+      const itemsEl = container.querySelector(".kb-lane-items")! as HTMLElement;
+      const instance = SortableMock.instances[SortableMock.instances.length - 1];
+      const card = itemsEl.querySelector<HTMLElement>(".kb-item")!;
+      const drag = () => {
+        instance.options.onStart({ item: card, from: itemsEl, oldIndex: 0 });
+        instance.options.onEnd({ from: itemsEl, to: itemsEl, oldIndex: 0, newIndex: 0, item: card });
+      };
+      return { container, card, drag };
+    }
+
+    test("does not open the card's editor", async () => {
+      const { container, card, drag } = renderForDrag();
+      await fireEvent.pointerDown(card);
+      drag();
+      await fireEvent.click(card);
+      expect(container.querySelector(".kb-item-edit")).toBeNull();
+    });
+
+    test("nor does one on its text", async () => {
+      const { container, card, drag } = renderForDrag();
+      await fireEvent.pointerDown(card);
+      drag();
+      await fireEvent.click(card.querySelector(".kb-item-title")!);
+      expect(container.querySelector(".kb-item-edit")).toBeNull();
+    });
+
+    test("the next tap on the card opens it", async () => {
+      const { container, card, drag } = renderForDrag();
+      await fireEvent.pointerDown(card);
+      drag();
+      await fireEvent.click(card);
+      await fireEvent.pointerDown(card);
+      await fireEvent.click(card);
+      expect(container.querySelector(".kb-item-edit")).toBeTruthy();
+    });
+
+    // Native drag and drop (desktop) ends with no click at all, so the mark
+    // must not outlive the drag and swallow a later "Edit card", which
+    // clicks the card without a press.
+    test("a click long after the drag, with no press, opens it", async () => {
+      vi.useFakeTimers();
+      try {
+        const { container, card, drag } = renderForDrag();
+        drag();
+        vi.advanceTimersByTime(1000);
+        await fireEvent.click(card.querySelector(".kb-item-title")!);
+        expect(container.querySelector(".kb-item-edit")).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("a drag of another card leaves this one alone", async () => {
+      const { container, drag } = renderForDrag();
+      drag();
+      const second = container.querySelectorAll<HTMLElement>(".kb-item")[1];
+      await fireEvent.click(second);
+      expect(second.querySelector(".kb-item-edit")).toBeTruthy();
+    });
+  });
+
   test("on mobile, keeps the focused add-card box in view while the list or the box resizes", async () => {
     // In landscape the view does not shrink as far as the keyboard reaches;
     // only scrolling the box into view brings it above the keyboard.

@@ -5,6 +5,7 @@
   import { enterAddsNewline, isSubmitKey } from "./enterKey";
   import { followKeyboard } from "./followKeyboard";
   import { registerEditor } from "./editors";
+  import { clickEndsCardDrag, forgetCardDrag } from "./cardDrag";
 
   export let item;
   export let settings;
@@ -135,11 +136,22 @@
     keepCardInList(editInput);
   }
 
-  function handleTitleClick(e) {
-    // A button the renderer put in the card (a code block's copy button,
-    // hidden by styles.css) acts for itself; it does not open the editor.
+  let cardEl;
+
+  // Anything in the card that acts for itself: the ⋮ button, the checkbox,
+  // and links, buttons and checkboxes in the rendered Markdown. A tag is
+  // left out: a tap on one opens the editor, as it always has.
+  const OWN_CLICKS = "a:not(.tag), button, input, textarea, select, label, summary, [contenteditable]";
+
+  // A tap or click anywhere else on the card opens its editor, not only on
+  // its line of text: on a phone most of a short card is the height of the
+  // ⋮ button below the text.
+  function handleCardClick(e) {
+    if (editing) return;
+    if (clickEndsCardDrag(cardEl)) return;
     // (Duck-typed: in a popout window the node is not this window's Element.)
-    if (e.target?.closest?.("button")) return;
+    const own = e.target?.closest?.(OWN_CLICKS);
+    if (own && cardEl.contains(own)) return;
     // Ctrl/Cmd+Click: if the click didn't land on a rendered link,
     // try to extract a wikilink from the raw title and open it
     if ((e.ctrlKey || e.metaKey) && titleEl) {
@@ -151,6 +163,10 @@
       }
     }
     startEdit();
+  }
+
+  function handlePointerDown() {
+    forgetCardDrag(cardEl);
   }
 
   function startEdit() {
@@ -243,7 +259,17 @@
   }
 </script>
 
-<div class="kb-item" data-id={item.id}>
+<!-- Keyboard users edit from the ⋮ menu ("Edit card"), which clicks the
+     card's text; the card itself is not a tab stop. -->
+<!-- svelte-ignore a11y-click-events-have-key-events -->
+<!-- svelte-ignore a11y-no-static-element-interactions -->
+<div
+  class="kb-item"
+  data-id={item.id}
+  bind:this={cardEl}
+  on:click={handleCardClick}
+  on:pointerdown={handlePointerDown}
+>
   {#if settings.showCheckboxes}
     <input
       type="checkbox"
@@ -279,11 +305,9 @@
       </button>
     {/if}
   {:else}
-    <!-- svelte-ignore a11y-click-events-have-key-events -->
-    <!-- svelte-ignore a11y-no-static-element-interactions -->
     <!-- dir="auto": the renderer marks each paragraph dir="auto", and the
          paragraphs are unwrapped, so right-to-left text needs it here. -->
-    <span class="kb-item-title" dir="auto" bind:this={titleEl} on:click={handleTitleClick}></span>
+    <span class="kb-item-title" dir="auto" bind:this={titleEl}></span>
   {/if}
   <button
     class="kb-menu-btn"

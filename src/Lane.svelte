@@ -8,6 +8,7 @@
   import { LinkSuggest } from "./LinkSuggest";
   import { followKeyboard } from "./followKeyboard";
   import { registerEditor } from "./editors";
+  import { cardDragEnded, cardDragStarted } from "./cardDrag";
 
   export let lane;
   export let settings;
@@ -61,8 +62,13 @@
       delay: 150,
       delayOnTouchOnly: true,
       touchStartThreshold: 5,
+      // A drag must not end by opening the card's editor (cardDrag.ts).
+      onStart(evt) {
+        cardDragStarted(evt.item);
+      },
       onEnd(evt) {
         const { from, to, oldIndex, newIndex, item: el } = evt;
+        cardDragEnded(el);
         if (oldIndex == null || newIndex == null) return;
 
         // Undo SortableJS DOM manipulation so Svelte stays in control

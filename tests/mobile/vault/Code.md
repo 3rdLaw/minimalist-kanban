@@ -8,4 +8,4 @@ kanban-plugin: board
   const x = 1;
   ```
 - Next card
-- Last card
+- See [[Project plan]]

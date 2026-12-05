@@ -82,6 +82,68 @@ describe("Item", () => {
     expect(container.querySelector(".kb-item-edit")).toBeTruthy();
   });
 
+  // Android pass, round 2, finding 4: only the line of text opened the
+  // editor, and on a phone most of a short card is the ⋮ button's height.
+  describe("a click on the card", () => {
+    test("anywhere on its body opens the editor", async () => {
+      const { container } = renderItem();
+      await fireEvent.click(container.querySelector(".kb-item")!);
+      expect(container.querySelector(".kb-item-edit")).toBeTruthy();
+    });
+
+    test("on the ⋮ button opens the menu, not the editor", async () => {
+      const onShowMenu = vi.fn();
+      const { container } = renderItem({}, {}, { onShowMenu });
+      await fireEvent.click(container.querySelector(".kb-menu-btn svg")!);
+      expect(onShowMenu).toHaveBeenCalledTimes(1);
+      expect(container.querySelector(".kb-item-edit")).toBeNull();
+    });
+
+    test("on its checkbox ticks it, and does not open the editor", async () => {
+      const onEdit = vi.fn();
+      const { container } = renderItem({}, { showCheckboxes: true }, { onEdit });
+      await fireEvent.click(container.querySelector(".kb-item-checkbox")!);
+      expect(onEdit).toHaveBeenCalledWith({ itemId: "item-1", title: "Test card", checked: true });
+      expect(container.querySelector(".kb-item-edit")).toBeNull();
+    });
+
+    test("on a link, a checkbox or a button in the rendered Markdown does not open the editor; on a tag it does", async () => {
+      const spy = vi
+        .spyOn(MarkdownRenderer, "render")
+        .mockImplementation((_app, _md, el: HTMLElement) => {
+          const p = el.createEl("p");
+          p.createEl("a", { cls: "footnote-link", href: "#fn-1", text: "1" });
+          p.createEl("a", { cls: "tag", href: "#todo", text: "#todo" });
+          const ul = el.createEl("ul");
+          ul.createEl("li").createEl("input", { cls: "task-list-item-checkbox", type: "checkbox" });
+          el.createEl("button", { text: "x" });
+          return Promise.resolve();
+        });
+      try {
+        const { container } = renderItem({ title: "mixed" });
+        await new Promise((r) => setTimeout(r, 10));
+        for (const sel of ["a.footnote-link", ".task-list-item-checkbox", ".kb-item-title > button"]) {
+          await fireEvent.click(container.querySelector(sel)!);
+          expect(container.querySelector(".kb-item-edit"), sel).toBeNull();
+        }
+        await fireEvent.click(container.querySelector("a.tag")!);
+        expect(container.querySelector(".kb-item-edit")).toBeTruthy();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("in the open editor keeps the text being typed", async () => {
+      const { container } = renderItem();
+      await fireEvent.click(container.querySelector(".kb-item")!);
+      const textarea = container.querySelector<HTMLTextAreaElement>(".kb-item-edit")!;
+      await fireEvent.input(textarea, { target: { value: "typed" } });
+      await fireEvent.click(textarea);
+      await fireEvent.click(container.querySelector(".kb-item")!);
+      expect(container.querySelector<HTMLTextAreaElement>(".kb-item-edit")!.value).toBe("typed");
+    });
+  });
+
   test("dispatches edit event on Enter (default settings)", async () => {
     const handler = vi.fn();
     const { container } = renderItem({}, {}, { onEdit: handler });

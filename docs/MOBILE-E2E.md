@@ -20,10 +20,10 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-37 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+40 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; `Code.md`: a card with a fenced code
-block and two plain cards; two plain notes for link suggestions).
+block, a plain card and one with a link; two plain notes for link suggestions).
 Gestures are real Android touch input injected through UiAutomator2 in the
 `NATIVE_APP` context (taps, swipes, long-press drags, holds at the screen
 edge); Enter is Gboard's own key; external changes are vault writes
@@ -137,6 +137,12 @@ background")
 37. The undo toast after Delete card sits below the floating view header
     (each header button still takes its own taps), inside the view and
     above the floating navigation bar; a tap on Undo restores the card.
+38. A tap on a card's blank part, below its one line of text, opens its
+    editor.
+39. A long-press drag that comes back to where it started opens no editor
+    and moves nothing; nor does a press held still for 900ms (that one
+    relies on Android sending no click after a long press).
+40. A tap on a link in a card follows it and opens no editor.
 
 ### Expected failures, quarantine and mutations
 

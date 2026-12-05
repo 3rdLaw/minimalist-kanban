@@ -9,10 +9,12 @@ import {
   dismissDraftNotices,
   dismissKeyboard,
   keyboardUp,
+  laneMap,
   openBoard,
   screenshot,
   section,
   tap,
+  touch,
   waitForFile,
   type Pt,
 } from "./helpers";
@@ -223,5 +225,76 @@ describe("Cards on Android", function () {
     await tap(await waitFor(() => centreOf(".kb-test-leaf .kb-undo-btn"), "no Undo button"));
     const saved = await waitForFile(BOARD, (t) => section(t, "To Do").includes("Walk the dog"), "Undo did not restore the card");
     assert.deepEqual(section(saved, "To Do"), ["Buy milk", "Walk the dog"]);
+  });
+
+  // Round 2, finding 4: a tap on a card's blank part (below its one line of
+  // text, which is 20px of a 57px card) did nothing.
+  it("opens a card's editor with a tap on the card below its text", async function () {
+    await openBoard(BOARD, 3);
+    const m = await browser.execute(() => {
+      const card = Array.from(document.querySelectorAll<HTMLElement>(".kb-test-leaf .kb-item")).find(
+        (c) => c.querySelector(".kb-item-title")?.textContent?.trim() === "Buy milk",
+      )!;
+      const c = card.getBoundingClientRect();
+      const t = card.querySelector(".kb-item-title")!.getBoundingClientRect();
+      const at = { x: c.left + c.width * 0.4, y: (t.bottom + c.bottom) / 2 };
+      const hit = document.elementFromPoint(at.x, at.y);
+      return { card: { top: c.top, bottom: c.bottom }, title: { top: t.top, bottom: t.bottom }, at, hit: hit === card ? "card" : `${hit?.tagName}.${hit?.className}` };
+    });
+    console.log("blank part of a card:", JSON.stringify(m));
+    assert.ok(m.card.bottom - m.title.bottom >= 8, `no blank part below the text to tap: ${JSON.stringify(m)}`);
+    assert.equal(m.hit, "card", "the point is not on the card's own blank area");
+    await tap(m.at);
+    await keyboardUp();
+    const state = await browser.execute(() => {
+      const el = document.activeElement as HTMLTextAreaElement;
+      return { cls: el.className, value: el.value };
+    });
+    assert.deepEqual(state, { cls: "kb-item-edit", value: "Buy milk" });
+  });
+
+  // SortableJS starts a touch drag on the first move after a 150ms hold. A
+  // drag that comes back within the tap slop can still end in a click on
+  // Chrome for Android, where SortableJS's own guard against it is off.
+  it("opens no editor after a long-press drag that ends where it started, or a long press", async function () {
+    await openBoard(BOARD, 3);
+    const before = await laneMap();
+    const at = await cardCenter("Buy milk");
+    const away = { x: at.x, y: at.y + 80 };
+    await touch(at, [{ pause: 600 }, { to: away, ms: 300 }, { to: at, ms: 300 }, { pause: 300 }]);
+    await browser.pause(1000); // proving a non-event: nothing to poll for
+    const afterDrag = await browser.execute(() => ({
+      editors: document.querySelectorAll(".kb-test-leaf .kb-item-edit").length,
+      focused: document.activeElement?.className ?? null,
+    }));
+    console.log("drag back to the start:", JSON.stringify(afterDrag));
+    assert.equal(afterDrag.editors, 0, "a drag back to its start opened the card's editor");
+    assert.deepEqual(await laneMap(), before, "the drag moved a card");
+
+    // A press held past Android's long-press time, without moving: the
+    // card is picked up by SortableJS, and Android sends no click after a
+    // long press. If this fails, the click does come, and the plugin has to
+    // ignore it as it does after a drag (cardDrag.ts).
+    await touch(at, [{ pause: 900 }]);
+    await browser.pause(1000); // proving a non-event: nothing to poll for
+    const afterHold = await browser.execute(() => document.querySelectorAll(".kb-test-leaf .kb-item-edit").length);
+    assert.equal(afterHold, 0, "a long press opened the card's editor");
+    assert.equal(await browser.isKeyboardShown(), false, "a long press brought up the keyboard");
+    assert.deepEqual(await laneMap(), before);
+  });
+
+  it("follows a link in a card with a tap, without opening the card's editor", async function () {
+    await openBoard(CODE, 1);
+    const link = await waitFor(() => centreOf(".kb-test-leaf .kb-item-title a.internal-link"), "no link rendered");
+    await tap(link);
+    await browser.waitUntil(
+      () => browser.executeObsidian(({ app }) => app.workspace.getActiveFile()?.path === "Project plan.md"),
+      { timeout: 10_000, timeoutMsg: "the link did not open Project plan" },
+    );
+    const left = await browser.execute(() => ({
+      editors: document.querySelectorAll(".kb-item-edit").length,
+      notices: document.querySelectorAll(".kb-draft-notice").length,
+    }));
+    assert.deepEqual(left, { editors: 0, notices: 0 });
   });
 });
