@@ -17,7 +17,15 @@ export default defineConfig({
     globals: true,
     coverage: {
       provider: "v8",
+      // Only the plugin's own source (.ts and .svelte); files no unit test
+      // imports still appear, at 0%. Type-only declarations have no code.
       include: ["src/**"],
+      exclude: ["src/**/*.d.ts"],
+      // skipFull off: the text table lists every file, fully covered ones too.
+      // json is coverage-final.json, which `npm run test:e2e:coverage` merges
+      // into coverage/combined/.
+      reporter: [["text", { skipFull: false }], "html", "json"],
+      reportsDirectory: "./coverage",
     },
   },
   resolve: {
