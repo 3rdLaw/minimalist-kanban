@@ -8,6 +8,8 @@ npm run build         # the sandbox tests this checkout's main.js
 npm run test:e2e      # a sandboxed, headless Obsidian (~45s)
 npm run test:e2e:live # the Obsidian you have open (~2 min)
 npm run test:mobile   # the real Android app in an emulator: docs/MOBILE-E2E.md
+npm run test:coverage      # unit suite with v8 coverage of src/ (coverage/)
+npm run test:e2e:coverage  # sandbox e2e with renderer coverage (coverage/e2e/)
 ```
 
 This file is about the desktop suite. The Android one (real Obsidian for
@@ -445,6 +447,33 @@ Two things this surfaced that were worth fixing rather than declaring away:
 - Predicates narrowing `menu.items` to the *mock's* `MenuItem` class while the
   array is typed with the real one. They now narrow to the real (augmented)
   type, which is what the array actually holds.
+
+## Coverage
+
+`npm run test:coverage` is vitest's v8 coverage of `src/` (`.ts` and
+`.svelte`), to the gitignored `coverage/`. Bear in mind that the unit suite
+runs against mocked Obsidian and SortableJS: a covered line there was run
+against the mock, not the app.
+
+`npm run test:e2e:coverage` (`scripts/e2e-coverage.mjs`, sandbox only) builds
+`main.js` unminified with an inline sourcemap (`node esbuild.config.mjs
+coverage`), runs the suite with `E2E_COVERAGE` set, and rebuilds the
+production `main.js` afterwards whatever happened. With `E2E_COVERAGE` the
+suite starts V8 precise coverage through the webContents' debugger before it
+reloads the plugin, and writes the plugin scripts' counts at the end; the
+script maps them back to `src/` (the `.svelte` files through esbuild-svelte's
+maps) with `ast-v8-to-istanbul`, the converter `@vitest/coverage-v8` uses.
+Each plugin reload, and the window reload `app.emulateMobile()` does, leaves
+a script instance behind; their counts are merged. An instance from before a
+window reload has lost its source, so its wrapper offset is taken from one
+that has it. `E2E=<filter>` passes through, and `-- --report-only` re-maps the
+last run without running it.
+
+After `npm run test:coverage`, it also writes unit + e2e combined to
+`coverage/combined/`. That one is indicative: the two builds compile the
+source differently (vite-plugin-svelte versus esbuild-svelte), so their
+statement and function maps do not line up and a file's totals are a union of
+both. Use the lines column there. The Android suite has no coverage.
 
 ## Running a single e2e test
 

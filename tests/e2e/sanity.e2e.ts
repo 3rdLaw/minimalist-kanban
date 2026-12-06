@@ -1059,6 +1059,81 @@ function emulateLiveFocus(on: boolean): void {
   waitUntil(() => evalFn(() => document.hasFocus()), (f) => f, 3000);
 }
 
+
+/**
+ * E2E coverage (E2E_COVERAGE=<dir>, sandbox only; scripts/e2e-coverage.mjs
+ * sets it and builds main.js unminified with an inline sourcemap). V8 precise
+ * coverage through the webContents' debugger, the one emulateLiveFocus() uses
+ * on the live target: started before the plugin is reloaded, so every function
+ * of the fresh plugin script is counted, and taken once at the end. Precise
+ * coverage keeps every script's counters alive, so the instances that plugin
+ * reloads leave behind are in the one snapshot too; the script merges them.
+ * Writes coverage.json (Profiler.takePreciseCoverage for the plugin's scripts,
+ * with their source). Pauses are skipped: a `debugger` statement must not stop
+ * the run.
+ *
+ * The CDP calls are async and evalFn is synchronous, so each step starts the
+ * work in the page, parks the outcome on `window.__e2eCoverage`, and polls.
+ */
+const COVERAGE_DIR = process.env.E2E_COVERAGE ?? "";
+type CoverageState = { __e2eCoverage?: { done: boolean; error?: string; value?: number } };
+
+function coverageStep(step: "start" | "take", outFile: string): number {
+  evalFn((step: "start" | "take", outFile: string) => {
+    type Dbg = {
+      isAttached(): boolean;
+      attach(version: string): void;
+      sendCommand(method: string, params?: object): Promise<unknown>;
+    };
+    const w = window as unknown as CoverageState & { require: (m: string) => unknown };
+    const remote = w.require("@electron/remote") as { getCurrentWebContents(): { debugger: Dbg } };
+    const dbg = remote.getCurrentWebContents().debugger;
+    const state: NonNullable<CoverageState["__e2eCoverage"]> = { done: false };
+    w.__e2eCoverage = state;
+    const run = async (): Promise<number> => {
+      if (step === "start") {
+        if (!dbg.isAttached()) dbg.attach("1.3");
+        // Debugger.enable for getScriptSource at the end. Obsidian evaluates
+        // a plugin's main.js with `//# sourceURL=plugin:<id>`: that is the url.
+        await dbg.sendCommand("Debugger.enable");
+        await dbg.sendCommand("Debugger.setSkipAllPauses", { skip: true });
+        await dbg.sendCommand("Profiler.enable");
+        await dbg.sendCommand("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+        return 0;
+      }
+      const { result } = await dbg.sendCommand("Profiler.takePreciseCoverage") as {
+        result: { scriptId: string; url: string; functions: unknown[] }[];
+      };
+      const out: { url: string; source: string | null; functions: unknown[] }[] = [];
+      for (const r of result.filter((r) => r.url.startsWith("plugin:"))) {
+        // A script from before a window reload (app.emulateMobile) keeps its
+        // counts but not its source: null, and the mapping script borrows the
+        // wrapper offset from an instance that has one (same main.js).
+        let source: string | null = null;
+        try {
+          ({ scriptSource: source } = await dbg.sendCommand("Debugger.getScriptSource", { scriptId: r.scriptId }) as { scriptSource: string });
+        } catch { /* script collected with its context */ }
+        out.push({ url: r.url, source, functions: r.functions });
+      }
+      await dbg.sendCommand("Profiler.stopPreciseCoverage");
+      (w.require("fs") as { writeFileSync(p: string, s: string): void }).writeFileSync(outFile, JSON.stringify(out));
+      return out.length;
+    };
+    run().then(
+      (value) => { state.value = value; state.done = true; },
+      (e: unknown) => { state.error = String(e); state.done = true; },
+    );
+    return true;
+  }, step, outFile);
+  const state = waitUntil(
+    () => evalFn(() => (window as unknown as CoverageState).__e2eCoverage ?? null),
+    (s) => !!s?.done,
+    30_000,
+  )!;
+  if (state.error) throw new Error(`coverage ${step} failed in the renderer: ${state.error}`);
+  return state.value ?? 0;
+}
+
 // ── Tests ───────────────────────────────────────────────
 
 console.log("\n=== e2e tests ===\n");
@@ -1073,6 +1148,13 @@ if (!SANDBOX) {
 }
 recordHostBaseline();
 resetPluginSettings();
+if (COVERAGE_DIR) {
+  assert.ok(SANDBOX, "E2E_COVERAGE is for the sandbox only: the live target runs another checkout's build");
+  fs.mkdirSync(COVERAGE_DIR, { recursive: true });
+  coverageStep("start", "");
+  cli(`plugin:reload id=${PLUGIN_ID}`);
+  waitFor("plugins:enabled", (out) => out.includes(PLUGIN_ID), 8_000);
+}
 
 // ── Plugin lifecycle ────────────────────────────────────
 
@@ -2525,6 +2607,10 @@ for (const path of createdPaths) {
 // Give the maintainer's app its real focus back. Before stopBridge(): after
 // it, this eval would go through the `obsidian` launcher, which raises the window.
 if (!SANDBOX) emulateLiveFocus(false);
+if (COVERAGE_DIR) {
+  const n = coverageStep("take", path.join(COVERAGE_DIR, "coverage.json"));
+  console.log(`  coverage: ${n} plugin script instance(s) written to ${COVERAGE_DIR}`);
+}
 // The poller is a window-level interval, so it outlives this process. Stop it
 // so a hand-driven Obsidian is not left polling a file forever.
 stopBridge();

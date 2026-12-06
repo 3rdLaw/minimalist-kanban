@@ -34,6 +34,8 @@ npm run lint        # eslint src/ (.ts and .svelte) + svelte-check (src) + tsc o
 npm run test:e2e    # sandboxed headless Obsidian; see below
 npm run test:e2e:live  # the Obsidian you have open; see below
 npm run test:mobile # real Obsidian Android app in an emulator (MOBILE-E2E.md)
+npm run test:coverage      # unit suite with v8 coverage of src/ (coverage/)
+npm run test:e2e:coverage  # sandbox e2e with renderer coverage (TESTING.md, "Coverage")
 npm run verify      # all of the above in order: lint, unit, build, desktop e2e, Android
 ```
 

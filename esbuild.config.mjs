@@ -5,6 +5,11 @@ import { builtinModules } from "module";
 import process from "process";
 
 const isProd = process.argv[2] === "production";
+// One-shot, unminified, inline sourcemap: the build scripts/e2e-coverage.mjs
+// runs the sandbox e2e suite on, so the renderer's V8 coverage maps back to
+// src/ (the .svelte files included, through esbuild-svelte's own maps). That
+// script rebuilds production afterwards.
+const isCoverage = process.argv[2] === "coverage";
 
 const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
@@ -31,7 +36,7 @@ const context = await esbuild.context({
   ],
 });
 
-if (isProd) {
+if (isProd || isCoverage) {
   await context.rebuild();
   process.exit(0);
 } else {
