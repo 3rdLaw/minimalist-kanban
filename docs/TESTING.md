@@ -8,6 +8,8 @@ npm run build         # the sandbox tests this checkout's main.js
 npm run test:e2e      # a sandboxed, headless Obsidian (~45s)
 npm run test:e2e:live # the Obsidian you have open (~2 min)
 npm run test:mobile   # the real Android app in an emulator: docs/MOBILE-E2E.md
+npm run test:coverage      # unit suite with v8 coverage of src/ (coverage/)
+npm run test:e2e:coverage  # sandbox e2e with renderer coverage (coverage/e2e/)
 ```
 
 This file is about the desktop suite. The Android one (real Obsidian for
@@ -349,6 +351,24 @@ If a fixture ever gets a Markdown table, or the suite starts switching the
 host leaf between two Markdown notes, port the empty-view switch from the
 sibling's `showInHostLeaf()`.
 
+### 12. Put back every leaf a test opens
+
+`showInHostLeaf()` reuses the first *visible* markdown or board leaf. A test
+that opens a note beside the board (new note from card: a split) or in a new
+tab (Ctrl-click on a link) leaves a second candidate behind, and a new tab
+also hides the board's own tab, so "the visible leaf" is no longer the
+board's. Take `leafSnapshot()` before, `restoreLeaves()` in a `finally`
+(detaches every leaf the test added and re-activates the one that was
+active), and assert on a leaf by its id (`leafShowing()`, `leafView()`), not
+on whichever leaf is visible.
+
+The settings window has the same trap in another form: 1.12.7 shows it as a
+modal in the main window, but 1.15.1 opens it as a window of its own (a
+second BrowserWindow in the same renderer: same `app`, a different
+`document`, measured 2026-12-06). So the settings test reaches the tab
+through `app.setting.activeTab.containerEl`, never `document.querySelector`,
+and closes it with `app.setting.close()` in a `finally`.
+
 ## Running code in the page: `evalFn`
 
 Prefer `evalFn` to `evaluate()` for new code:
@@ -446,6 +466,39 @@ Two things this surfaced that were worth fixing rather than declaring away:
   array is typed with the real one. They now narrow to the real (augmented)
   type, which is what the array actually holds.
 
+## Coverage
+
+`npm run test:coverage` is vitest's v8 coverage of `src/` (`.ts` and
+`.svelte`), to the gitignored `coverage/`. Bear in mind that the unit suite
+runs against mocked Obsidian and SortableJS: a covered line there was run
+against the mock, not the app.
+
+It is also a ratchet: `coverage.thresholds` in `vitest.config.mts` holds the
+global totals just under what the suite measured (lines 94, statements 93,
+branches 85, functions 89), and `npm run test:coverage` exits non-zero below
+any of them. Raise them when coverage rises. `npm test`, and so the verify
+gate, collects no coverage and does not check them.
+
+`npm run test:e2e:coverage` (`scripts/e2e-coverage.mjs`, sandbox only) builds
+`main.js` unminified with an inline sourcemap (`node esbuild.config.mjs
+coverage`), runs the suite with `E2E_COVERAGE` set, and rebuilds the
+production `main.js` afterwards whatever happened. With `E2E_COVERAGE` the
+suite starts V8 precise coverage through the webContents' debugger before it
+reloads the plugin, and writes the plugin scripts' counts at the end; the
+script maps them back to `src/` (the `.svelte` files through esbuild-svelte's
+maps) with `ast-v8-to-istanbul`, the converter `@vitest/coverage-v8` uses.
+Each plugin reload, and the window reload `app.emulateMobile()` does, leaves
+a script instance behind; their counts are merged. An instance from before a
+window reload has lost its source, so its wrapper offset is taken from one
+that has it. `E2E=<filter>` passes through, and `-- --report-only` re-maps the
+last run without running it.
+
+After `npm run test:coverage`, it also writes unit + e2e combined to
+`coverage/combined/`. That one is indicative: the two builds compile the
+source differently (vite-plugin-svelte versus esbuild-svelte), so their
+statement and function maps do not line up and a file's totals are a union of
+both. Use the lines column there. The Android suite has no coverage.
+
 ## Running a single e2e test
 
 ```bash
@@ -457,8 +510,9 @@ Case-insensitive substring of the test name. Everything else is skipped and the
 summary reports the skip count. A full sandbox run is ~45s (~2 minutes live);
 one test is a few seconds, sandbox startup included.
 
-**Every test passes on its own.** All 28 were verified individually, not
-inferred — if one only passes as part of a full run, that is a bug in the test.
+**Every test passes on its own.** All 42 were verified individually, not
+inferred (last on 2026-12-06, each in its own sandbox) — if one only passes as
+part of a full run, that is a bug in the test.
 
 ## Every test sets up its own state
 

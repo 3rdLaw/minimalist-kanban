@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "npx tsx tests/e2e/sanity.e2e.ts",
+    "test:e2e:coverage": "node scripts/e2e-coverage.mjs",
     "test:e2e:live": "E2E_TARGET=live npx tsx tests/e2e/sanity.e2e.ts",
     "test:mobile": "node tests/mobile/run.mjs",
     "verify": "node scripts/verify.mjs"

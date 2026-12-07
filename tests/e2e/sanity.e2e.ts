@@ -23,7 +23,21 @@ interface AppInternals {
   plugins: {
     plugins: Record<string, { settings: Record<string, unknown>; saveSettings(): Promise<void> }>;
   };
+  /** The settings window. Its tab's DOM is reached through these objects. */
+  setting: {
+    open(): void;
+    close(): void;
+    openTabById(id: string): unknown;
+    activeTab: { id: string; containerEl: HTMLElement } | null;
+    containerEl: HTMLElement;
+  };
+  commands: {
+    commands: Record<string, { id: string; name: string; checkCallback?(checking: boolean): boolean | void }>;
+  };
 }
+
+/** A workspace leaf's internal id, which the public typings leave out. */
+type LeafWithId = WorkspaceLeaf & { id: string };
 
 /** A DOM element the tests tag with an expando to detect a remount. */
 type Probed = HTMLTextAreaElement & { __kbProbe?: boolean };
@@ -1059,6 +1073,81 @@ function emulateLiveFocus(on: boolean): void {
   waitUntil(() => evalFn(() => document.hasFocus()), (f) => f, 3000);
 }
 
+
+/**
+ * E2E coverage (E2E_COVERAGE=<dir>, sandbox only; scripts/e2e-coverage.mjs
+ * sets it and builds main.js unminified with an inline sourcemap). V8 precise
+ * coverage through the webContents' debugger, the one emulateLiveFocus() uses
+ * on the live target: started before the plugin is reloaded, so every function
+ * of the fresh plugin script is counted, and taken once at the end. Precise
+ * coverage keeps every script's counters alive, so the instances that plugin
+ * reloads leave behind are in the one snapshot too; the script merges them.
+ * Writes coverage.json (Profiler.takePreciseCoverage for the plugin's scripts,
+ * with their source). Pauses are skipped: a `debugger` statement must not stop
+ * the run.
+ *
+ * The CDP calls are async and evalFn is synchronous, so each step starts the
+ * work in the page, parks the outcome on `window.__e2eCoverage`, and polls.
+ */
+const COVERAGE_DIR = process.env.E2E_COVERAGE ?? "";
+type CoverageState = { __e2eCoverage?: { done: boolean; error?: string; value?: number } };
+
+function coverageStep(step: "start" | "take", outFile: string): number {
+  evalFn((step: "start" | "take", outFile: string) => {
+    type Dbg = {
+      isAttached(): boolean;
+      attach(version: string): void;
+      sendCommand(method: string, params?: object): Promise<unknown>;
+    };
+    const w = window as unknown as CoverageState & { require: (m: string) => unknown };
+    const remote = w.require("@electron/remote") as { getCurrentWebContents(): { debugger: Dbg } };
+    const dbg = remote.getCurrentWebContents().debugger;
+    const state: NonNullable<CoverageState["__e2eCoverage"]> = { done: false };
+    w.__e2eCoverage = state;
+    const run = async (): Promise<number> => {
+      if (step === "start") {
+        if (!dbg.isAttached()) dbg.attach("1.3");
+        // Debugger.enable for getScriptSource at the end. Obsidian evaluates
+        // a plugin's main.js with `//# sourceURL=plugin:<id>`: that is the url.
+        await dbg.sendCommand("Debugger.enable");
+        await dbg.sendCommand("Debugger.setSkipAllPauses", { skip: true });
+        await dbg.sendCommand("Profiler.enable");
+        await dbg.sendCommand("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+        return 0;
+      }
+      const { result } = await dbg.sendCommand("Profiler.takePreciseCoverage") as {
+        result: { scriptId: string; url: string; functions: unknown[] }[];
+      };
+      const out: { url: string; source: string | null; functions: unknown[] }[] = [];
+      for (const r of result.filter((r) => r.url.startsWith("plugin:"))) {
+        // A script from before a window reload (app.emulateMobile) keeps its
+        // counts but not its source: null, and the mapping script borrows the
+        // wrapper offset from an instance that has one (same main.js).
+        let source: string | null = null;
+        try {
+          ({ scriptSource: source } = await dbg.sendCommand("Debugger.getScriptSource", { scriptId: r.scriptId }) as { scriptSource: string });
+        } catch { /* script collected with its context */ }
+        out.push({ url: r.url, source, functions: r.functions });
+      }
+      await dbg.sendCommand("Profiler.stopPreciseCoverage");
+      (w.require("fs") as { writeFileSync(p: string, s: string): void }).writeFileSync(outFile, JSON.stringify(out));
+      return out.length;
+    };
+    run().then(
+      (value) => { state.value = value; state.done = true; },
+      (e: unknown) => { state.error = String(e); state.done = true; },
+    );
+    return true;
+  }, step, outFile);
+  const state = waitUntil(
+    () => evalFn(() => (window as unknown as CoverageState).__e2eCoverage ?? null),
+    (s) => !!s?.done,
+    30_000,
+  )!;
+  if (state.error) throw new Error(`coverage ${step} failed in the renderer: ${state.error}`);
+  return state.value ?? 0;
+}
+
 // ── Tests ───────────────────────────────────────────────
 
 console.log("\n=== e2e tests ===\n");
@@ -1073,6 +1162,13 @@ if (!SANDBOX) {
 }
 recordHostBaseline();
 resetPluginSettings();
+if (COVERAGE_DIR) {
+  assert.ok(SANDBOX, "E2E_COVERAGE is for the sandbox only: the live target runs another checkout's build");
+  fs.mkdirSync(COVERAGE_DIR, { recursive: true });
+  coverageStep("start", "");
+  cli(`plugin:reload id=${PLUGIN_ID}`);
+  waitFor("plugins:enabled", (out) => out.includes(PLUGIN_ID), 8_000);
+}
 
 // ── Plugin lifecycle ────────────────────────────────────
 
@@ -2171,7 +2267,132 @@ const ACTIONS_FILE = "E2E Actions Test";
 const ACTIONS_PATH = `${ACTIONS_FILE}.md`;
 
 function openCardMenu(title: string) {
-  evaluate(`${findCard(title)}.querySelector('.kb-menu-btn').click()`);
+  evalFn((t: string) => {
+    // A multi-line card's text has no newline (its lines render with <br>),
+    // so a card can also be named by its first line.
+    const cards = [...document.querySelectorAll(".kb-item")];
+    const text = (i: Element) => i.querySelector(".kb-item-title")?.textContent?.trim() ?? "";
+    const card = cards.find((i) => text(i) === t) ?? cards.find((i) => text(i).startsWith(t));
+    if (!card) throw new Error(`no card "${t}"`);
+    card.querySelector<HTMLElement>(".kb-menu-btn")!.click();
+  }, title);
+}
+
+/** Open the menu of the list with this title. */
+function openLaneMenu(title: string) {
+  evalFn((t: string) => {
+    const lane = [...document.querySelectorAll(".kb-lane")].find(
+      (l) => l.querySelector(".kb-lane-title")?.textContent === t
+    );
+    if (!lane) throw new Error(`no list "${t}"`);
+    lane.querySelector<HTMLElement>(".kb-lane-header .kb-menu-btn")!.click();
+  }, title);
+}
+
+/** Titles of the items in every open menu, once at least one is open. */
+function openMenuTitles(): string[] {
+  return waitUntil(
+    () => evalFn(() =>
+      [...document.querySelectorAll(".menu .menu-item-title")].map((el) => el.textContent ?? "")),
+    (titles) => titles.length > 0,
+    3000
+  );
+}
+
+/** Close any open menu (the next action may be another menu's button). */
+function closeMenus() {
+  evalFn(() => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.querySelectorAll(".menu").forEach((m) => m.remove());
+  });
+}
+
+/**
+ * Every leaf in the workspace, and the active one, so a test that opens new
+ * tabs or splits can put the workspace back: showInHostLeaf() picks the first
+ * visible markdown or board leaf, and a stray split would become the "host".
+ */
+function leafSnapshot(): { ids: string[]; active: string | null } {
+  return evalFn(() => {
+    const ids: string[] = [];
+    app.workspace.iterateAllLeaves((l) => { ids.push((l as LeafWithId).id); });
+    const active = (app.workspace.getMostRecentLeaf() as LeafWithId | null)?.id ?? null;
+    return { ids, active };
+  });
+}
+
+/** Detach every leaf not in `snap`, and make its active leaf active again. */
+function restoreLeaves(snap: { ids: string[]; active: string | null }): void {
+  evalFn((ids: string[], active: string | null) => {
+    const extra: WorkspaceLeaf[] = [];
+    let previous: WorkspaceLeaf | null = null;
+    app.workspace.iterateAllLeaves((l) => {
+      const id = (l as LeafWithId).id;
+      if (!ids.includes(id)) extra.push(l);
+      if (id === active) previous = l;
+    });
+    extra.forEach((l) => l.detach());
+    if (previous) app.workspace.setActiveLeaf(previous, { focus: false });
+  }, snap.ids, snap.active);
+}
+
+/** New leaves since `snap`, with the file each one shows. */
+function newLeaves(snap: { ids: string[] }): { type: string; file: string | null }[] {
+  return evalFn((ids: string[]) => {
+    const out: { type: string; file: string | null }[] = [];
+    app.workspace.iterateAllLeaves((l) => {
+      if (ids.includes((l as LeafWithId).id)) return;
+      out.push({
+        type: l.view.getViewType(),
+        file: (l.view as { file?: TFile | null }).file?.path ?? null,
+      });
+    });
+    return out;
+  }, snap.ids);
+}
+
+/** The file the host leaf (the first visible markdown or board leaf) shows. */
+function hostLeafFile(): { type: string; file: string | null } | null {
+  return evalFn(() => {
+    const leaves: WorkspaceLeaf[] = [];
+    app.workspace.iterateAllLeaves((l) => {
+      const t = l.view.getViewType();
+      if (t === "markdown" || t === "kanban-board") leaves.push(l);
+    });
+    const leaf = leaves.find((l) => l.view.containerEl.offsetParent !== null) ?? leaves[0];
+    if (!leaf) return null;
+    return { type: leaf.view.getViewType(), file: (leaf.view as { file?: TFile | null }).file?.path ?? null };
+  });
+}
+
+/** What the leaf with this id shows; null if there is no such leaf. */
+function leafView(id: string): { type: string; file: string | null } | null {
+  return evalFn((leafId: string) => {
+    let found: { type: string; file: string | null } | null = null;
+    app.workspace.iterateAllLeaves((l) => {
+      if ((l as LeafWithId).id !== leafId) return;
+      found = { type: l.view.getViewType(), file: (l.view as { file?: TFile | null }).file?.path ?? null };
+    });
+    return found;
+  }, id);
+}
+
+/** The id of the leaf showing this file (the first, if several do). */
+function leafShowing(path: string): string {
+  const id = evalFn((p: string) => {
+    let found: string | null = null;
+    app.workspace.iterateAllLeaves((l) => {
+      if (!found && (l.view as { file?: TFile | null }).file?.path === p) found = (l as LeafWithId).id;
+    });
+    return found;
+  }, path);
+  if (!id) throw new Error(`no leaf shows ${path}`);
+  return id;
+}
+
+/** Whether the vault has a file at this path. */
+function vaultHas(path: string): boolean {
+  return evalFn((p: string) => app.vault.getAbstractFileByPath(p) !== null, path);
 }
 
 test("context menu: duplicate card", () => {
@@ -2201,6 +2422,330 @@ test("context menu: move to top", () => {
     8000
   );
   assert.ok(saved.indexOf("beta") < saved.indexOf("alpha"), `beta should be first:\n${saved}`);
+});
+
+test("context menu: move to bottom, then to another list", () => {
+  setupActionsBoard();
+  openCardMenu("alpha");
+  clickMenuItem("Move to bottom");
+  // Only the plugin's save writes "- [ ]": the setup content has bare "- ".
+  waitFor(`read path="${ACTIONS_PATH}"`, (c) => /## One\n- \[ \] beta\n- \[ \] alpha\n/.test(c), 8000);
+
+  openCardMenu("alpha");
+  // "Move to list" is a submenu on desktop (a flat list on a phone); the
+  // current list is in it too, checked.
+  clickMenuItem("Move to list");
+  const titles = openMenuTitles();
+  assert.ok(titles.includes("One") && titles.includes("Two"), `lists missing from the menu: ${JSON.stringify(titles)}`);
+  clickMenuItem("Two");
+  const saved = waitFor(
+    `read path="${ACTIONS_PATH}"`,
+    (c) => /## Two\n- \[ \] gamma\n- \[ \] alpha(\n|$)/.test(c),
+    8000
+  );
+  assert.ok(/## One\n- \[ \] beta\n\n/.test(saved), `alpha still in One:\n${saved}`);
+  assert.deepEqual(laneMap(), ["One: beta", "Two: gamma, alpha"]);
+});
+
+test("list menu: move a list right, then back left", () => {
+  setupActionsBoard();
+  openLaneMenu("One");
+  const first = openMenuTitles();
+  // The first list cannot move left, so its menu does not offer it.
+  assert.ok(first.includes("Move list right"), `no "Move list right": ${JSON.stringify(first)}`);
+  assert.ok(!first.includes("Move list left"), `first list offers "Move list left": ${JSON.stringify(first)}`);
+  clickMenuItem("Move list right");
+  waitFor(`read path="${ACTIONS_PATH}"`, (c) => c.indexOf("## Two") >= 0 && c.indexOf("## Two") < c.indexOf("## One"), 8000);
+  assert.deepEqual(laneMap(), ["Two: gamma", "One: alpha, beta"]);
+
+  openLaneMenu("One");
+  const last = openMenuTitles();
+  assert.ok(last.includes("Move list left"), `no "Move list left": ${JSON.stringify(last)}`);
+  assert.ok(!last.includes("Move list right"), `last list offers "Move list right": ${JSON.stringify(last)}`);
+  clickMenuItem("Move list left");
+  // Written by the second move only: the first left the file with Two first.
+  const saved = waitFor(
+    `read path="${ACTIONS_PATH}"`,
+    (c) => c.indexOf("## One") >= 0 && c.indexOf("## One") < c.indexOf("## Two"),
+    8000
+  );
+  assert.ok(/## One\n- \[ \] alpha\n- \[ \] beta\n/.test(saved), `cards did not move with their list:\n${saved}`);
+  assert.deepEqual(laneMap(), ["One: alpha, beta", "Two: gamma"]);
+});
+
+// ── New note from card ──────────────────────────────────
+
+const NOTE_BOARD_FILE = "E2E Note Board";
+const NOTE_BOARD_PATH = `${NOTE_BOARD_FILE}.md`;
+const NOTE_FROM_CARD = "E2E note from card";
+const PLAIN_NOTE = "E2E plain note";
+
+test("context menu: new note from card makes the note, opens it, and links the card", () => {
+  setupBoard(NOTE_BOARD_FILE, NOTE_BOARD_PATH, [
+    "---", "kanban-plugin: board", "---", "",
+    "## One", `- ${NOTE_FROM_CARD}`, "  with a second line", `- ${PLAIN_NOTE}`, "",
+    "## Two", "- gamma", "",
+  ].join("\\n"), "2");
+  // Neither note may exist yet; a name that is taken gets a number instead.
+  for (const p of [`${NOTE_FROM_CARD}.md`, `${PLAIN_NOTE} 1.md`]) {
+    createdPaths.add(p);
+    cli(`delete path="${p}" permanent`);
+  }
+  createNote(PLAIN_NOTE, "already here");
+  waitUntil(() => vaultHas(`${PLAIN_NOTE}.md`), (has) => has, 5000);
+  const snap = leafSnapshot();
+  const boardLeaf = leafShowing(NOTE_BOARD_PATH);
+  try {
+    // The first line names the note; the whole card text becomes its body,
+    // since the card itself is about to become just a link.
+    openCardMenu(NOTE_FROM_CARD);
+    clickMenuItem("New note from card");
+    const note = waitFor(`read path="${NOTE_FROM_CARD}.md"`, (c) => !c.startsWith("Error:"), 8000);
+    assert.equal(note, `${NOTE_FROM_CARD}\nwith a second line`);
+    const board = waitFor(`read path="${NOTE_BOARD_PATH}"`, (c) => c.includes(`- [ ] [[${NOTE_FROM_CARD}]]`), 8000);
+    assert.ok(!board.includes("with a second line"), `the card kept its text:\n${board}`);
+    // Opened beside the board, which stays where it was.
+    const opened = waitUntil(() => newLeaves(snap), (ls) => ls.some((l) => l.file === `${NOTE_FROM_CARD}.md`), 5000);
+    assert.equal(opened.length, 1, `expected one new leaf: ${JSON.stringify(opened)}`);
+    assert.deepEqual(leafView(boardLeaf), { type: "kanban-board", file: NOTE_BOARD_PATH });
+    restoreLeaves(snap);
+
+    // A card that is only the name makes an empty note, and a taken name
+    // gets the next free one.
+    openCardMenu(PLAIN_NOTE);
+    clickMenuItem("New note from card");
+    const plain = waitFor(`read path="${PLAIN_NOTE} 1.md"`, (c) => !c.startsWith("Error:"), 8000);
+    assert.equal(plain, "");
+    assert.equal(cli(`read path="${PLAIN_NOTE}.md"`), "already here");
+    waitFor(`read path="${NOTE_BOARD_PATH}"`, (c) => c.includes(`- [ ] [[${PLAIN_NOTE} 1]]`), 8000);
+    // The linked card renders as a link to the new note.
+    const links = waitUntil(
+      () => evalFn(() =>
+        [...document.querySelectorAll(".kb-item-title a.internal-link")].map((a) => a.getAttribute("data-href"))),
+      (hrefs) => hrefs.length === 2,
+      5000
+    );
+    assert.deepEqual(links, [NOTE_FROM_CARD, `${PLAIN_NOTE} 1`]);
+  } finally {
+    restoreLeaves(snap);
+  }
+});
+
+// ── Links in cards ──────────────────────────────────────
+
+const LINK_BOARD_FILE = "E2E Link Board";
+const LINK_BOARD_PATH = `${LINK_BOARD_FILE}.md`;
+
+/** Click in the card with this title: on its rendered link, or on its text. */
+function clickInCard(title: string, on: "link" | "text", ctrl: boolean): void {
+  evalFn((t: string, where: string, mod: boolean) => {
+    const card = [...document.querySelectorAll(".kb-item")].find(
+      (i) => i.querySelector(".kb-item-title")?.textContent?.trim() === t
+    );
+    if (!card) throw new Error(`no card "${t}"`);
+    const el = where === "link"
+      ? card.querySelector(".kb-item-title a.internal-link")
+      : card.querySelector(".kb-item-title");
+    if (!el) throw new Error(`no ${where} in card "${t}"`);
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: mod }));
+  }, title, on, ctrl);
+}
+
+test("links in cards: Ctrl-click opens the link in a new tab, a plain click in place", () => {
+  ensureLinkTarget();
+  setupBoard(LINK_BOARD_FILE, LINK_BOARD_PATH, [
+    "---", "kanban-plugin: board", "---", "",
+    "## One", `- see [[${LINK_TARGET}]] now`, "",
+    "## Two", "- gamma", "",
+  ].join("\\n"), "2");
+  const card = `see ${LINK_TARGET} now`;
+  waitUntil(
+    () => evalFn(() => document.querySelectorAll(".kb-item-title a.internal-link").length),
+    (n) => n === 1,
+    5000
+  );
+  const snap = leafSnapshot();
+  const boardLeaf = leafShowing(LINK_BOARD_PATH);
+  const target = `${LINK_TARGET}.md`;
+  const editors = () => evalFn(() => document.querySelectorAll(".kb-item-edit").length);
+  try {
+    for (const on of ["link", "text"] as const) {
+      // On the link, its own handler opens it; elsewhere on the card, the
+      // card finds the wikilink in its Markdown. Either way, not the editor.
+      clickInCard(card, on, true);
+      const opened = waitUntil(() => newLeaves(snap), (ls) => ls.some((l) => l.file === target), 5000);
+      assert.equal(opened.length, 1, `Ctrl-click on the ${on}: expected one new tab: ${JSON.stringify(opened)}`);
+      assert.deepEqual(leafView(boardLeaf), { type: "kanban-board", file: LINK_BOARD_PATH }, `Ctrl-click on the ${on} moved the board`);
+      assert.equal(editors(), 0, `Ctrl-click on the ${on} opened the card editor`);
+      restoreLeaves(snap);
+      waitUntil(() => newLeaves(snap).length, (n) => n === 0, 3000);
+    }
+
+    // A plain click on the link follows it in the board's own leaf.
+    clickInCard(card, "link", false);
+    waitUntil(() => leafView(boardLeaf), (f) => f?.file === target, 5000);
+    assert.deepEqual(newLeaves(snap), [], "a plain click opened a new leaf");
+  } finally {
+    restoreLeaves(snap);
+  }
+});
+
+// ── Commands ────────────────────────────────────────────
+
+test("commands: the plugin's commands, and create-board makes and opens a board", () => {
+  const ids = evalFn(() =>
+    Object.keys((app as unknown as AppInternals).commands.commands)
+      .filter((id) => id.startsWith("minimalist-kanban:")).sort());
+  // A command added without a test here fails this on purpose.
+  assert.deepEqual(ids, ["minimalist-kanban:create-kanban-board", "minimalist-kanban:toggle-kanban-view"]);
+
+  // The toggle is offered on a board and not on a plain note (its round
+  // trip has its own test). Asked without running it.
+  const offered = () => evalFn(() =>
+    (app as unknown as AppInternals).commands.commands["minimalist-kanban:toggle-kanban-view"]
+      .checkCallback?.(true) === true);
+  createBoard();
+  assert.equal(offered(), true, "the toggle command is not offered on a board");
+  showInHostLeaf(HOST_PATH);
+  waitUntil(hostLeafFile, (f) => f?.type === "markdown" && f.file === HOST_PATH, 5000);
+  assert.equal(offered(), false, "the toggle command is offered on a note that is not a board");
+
+  // A new board goes to the default location for new notes (the vault root
+  // here), as "Kanban Board.md", or the next free name.
+  const existing = evalFn(() => app.vault.getMarkdownFiles().map((f) => f.path));
+  const expected = ["Kanban Board.md", ...Array.from({ length: 20 }, (_, i) => `Kanban Board ${i + 1}.md`)]
+    .find((p) => !existing.includes(p))!;
+  createdPaths.add(expected);
+  const snap = leafSnapshot();
+  try {
+    cli('command id="minimalist-kanban:create-kanban-board"');
+    const content = waitFor(`read path="${expected}"`, (c) => !c.startsWith("Error:"), 8000);
+    assert.equal(content, "---\nkanban-plugin: board\n---\n\n## To Do\n\n## In Progress\n\n## Done");
+    // Opened as a board, in the current leaf.
+    waitUntil(() => leafView(snap.active!), (f) => f?.file === expected && f.type === "kanban-board", 8000);
+    assert.deepEqual(newLeaves(snap), [], "create-board opened a new leaf");
+    waitForDom(".kb-lane", "3", 8000);
+    assert.deepEqual(laneMap(), ["To Do: ", "In Progress: ", "Done: "]);
+  } finally {
+    restoreLeaves(snap);
+  }
+});
+
+// ── Settings tab ────────────────────────────────────────
+
+/** The plugin's settings, as each toggle's name and which key it sets. */
+const SETTINGS: [name: string, key: string][] = [
+  ["Show checkboxes", "showCheckboxes"],
+  ["Enter key adds new line", "enterNewline"],
+  ["Enter key adds new line on mobile", "mobileEnterNewline"],
+  ["Prepend new cards", "prependCards"],
+  ["Show archive list", "showArchive"],
+];
+
+/** Open the settings window on this plugin's tab. */
+function openPluginSettings(): void {
+  evalFn(() => {
+    const s = (app as unknown as AppInternals).setting;
+    s.open();
+    s.openTabById("minimalist-kanban");
+  });
+}
+
+/**
+ * The plugin's settings tab as shown: each setting's name and whether its
+ * toggle is on. Null while the tab is not shown.
+ *
+ * Read through `app.setting`, never `document`: 1.12.7 shows settings as a
+ * modal in the main window, but 1.15.1 opens them in a window of their own (a
+ * second BrowserWindow in the same renderer, so the same `app`, but the tab's
+ * ownerDocument is not `document` and `.mod-settings` is not in it; measured
+ * 2026-12-06). The objects reach the tab in both.
+ */
+function settingsTab(): { name: string; on: boolean | null }[] | null {
+  return evalFn(() => {
+    const tab = (app as unknown as AppInternals).setting.activeTab;
+    if (!tab || tab.id !== "minimalist-kanban" || !tab.containerEl.isConnected) return null;
+    return [...tab.containerEl.querySelectorAll(".setting-item")].map((el) => {
+      const toggle = el.querySelector(".checkbox-container");
+      return {
+        name: el.querySelector(".setting-item-name")?.textContent ?? "",
+        on: toggle ? toggle.classList.contains("is-enabled") : null,
+      };
+    });
+  });
+}
+
+/** Click the toggle of the setting with this name, as a user would. */
+function clickSettingToggle(name: string): void {
+  evalFn((n: string) => {
+    const tab = (app as unknown as AppInternals).setting.activeTab;
+    const item = [...(tab?.containerEl.querySelectorAll(".setting-item") ?? [])].find(
+      (el) => el.querySelector(".setting-item-name")?.textContent === n
+    );
+    const toggle = item?.querySelector<HTMLElement>(".checkbox-container");
+    if (!toggle) throw new Error(`no toggle for "${n}"`);
+    toggle.click();
+  }, name);
+}
+
+/** The plugin's settings in memory. */
+function pluginSettings(): Record<string, unknown> {
+  return evalFn(() => ({ ...(app as unknown as AppInternals).plugins.plugins["minimalist-kanban"].settings }));
+}
+
+/** The plugin's settings as saved to its data.json; null if unreadable. */
+function savedSettings(): Record<string, unknown> | null {
+  const file = evalFn((id: string) => {
+    const base = (app.vault.adapter as FileSystemAdapter).getBasePath?.();
+    return base ? [base, app.vault.configDir, "plugins", id, "data.json"].join("/") : null;
+  }, PLUGIN_ID);
+  try {
+    return file ? (JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+test("settings tab: every setting is listed, and each toggle saves its setting", () => {
+  setupActionsBoard();
+  const before = pluginSettings();
+  const checkboxes = () => evalFn(() => document.querySelectorAll(".kb-item-checkbox").length);
+  try {
+    openPluginSettings();
+    const shown = waitUntil(settingsTab, (t) => t !== null && t.length > 0, 5000)!;
+    assert.deepEqual(shown.map((s) => s.name), SETTINGS.map(([name]) => name));
+    for (const [name, key] of SETTINGS) {
+      const was = pluginSettings()[key] === true;
+      assert.equal(shown.find((s) => s.name === name)?.on, was, `"${name}" toggle does not show the setting`);
+      for (const want of [!was, was]) {
+        clickSettingToggle(name);
+        waitUntil(() => pluginSettings()[key], (v) => v === want, 3000);
+        waitUntil(() => savedSettings()?.[key], (v) => v === want, 5000);
+        waitUntil(settingsTab, (t) => t?.find((s) => s.name === name)?.on === want, 3000);
+        // Checkboxes are the one setting an open board shows at once.
+        if (key === "showCheckboxes") waitUntil(checkboxes, (n) => n === (want ? 3 : 0), 5000);
+      }
+    }
+
+    // A setting changed elsewhere shows when the tab is opened again.
+    evalFn(() => (app as unknown as AppInternals).setting.close());
+    waitUntil(settingsTab, (t) => t === null, 3000);
+    const restore = setPluginSetting("showCheckboxes", !(before.showCheckboxes === true));
+    try {
+      openPluginSettings();
+      const again = waitUntil(settingsTab, (t) => t !== null && t.length > 0, 5000)!;
+      assert.equal(again.find((s) => s.name === "Show checkboxes")?.on, !(before.showCheckboxes === true));
+    } finally {
+      restore();
+    }
+  } finally {
+    try { evalFn(() => (app as unknown as AppInternals).setting.close()); } catch { /* best effort */ }
+    evalFn((s: Record<string, unknown>) => {
+      const p = (app as unknown as AppInternals).plugins.plugins["minimalist-kanban"];
+      Object.assign(p.settings, s);
+      void p.saveSettings();
+    }, before);
+  }
 });
 
 test("checkbox: toggling a card checkbox writes [x]", () => {
@@ -2525,6 +3070,10 @@ for (const path of createdPaths) {
 // Give the maintainer's app its real focus back. Before stopBridge(): after
 // it, this eval would go through the `obsidian` launcher, which raises the window.
 if (!SANDBOX) emulateLiveFocus(false);
+if (COVERAGE_DIR) {
+  const n = coverageStep("take", path.join(COVERAGE_DIR, "coverage.json"));
+  console.log(`  coverage: ${n} plugin script instance(s) written to ${COVERAGE_DIR}`);
+}
 // The poller is a window-level interval, so it outlives this process. Stop it
 // so a hand-driven Obsidian is not left polling a file forever.
 stopBridge();

@@ -622,6 +622,68 @@ describe("content preservation", () => {
     expect(out).toContain("a note about the archive");
     expect(serializeBoard(parseBoard(out))).toBe(out);
   });
+
+  // An extra block is anchored to the card above it. When that card is
+  // deleted (or moved to another list), the block has no anchor left in its
+  // list, and must still be written rather than silently dropped.
+  test("a block whose card was deleted is kept in its list", () => {
+    const md = doc("## Col", "- first", "", "> about first", "", "- second", "", "## Other", "- x");
+    const board = parseBoard(md);
+    const [first, second] = board.lanes[0].items;
+    expect(board.lanes[0].extra?.find((b) => b.lines.includes("> about first"))?.afterItemId).toBe(
+      first.id
+    );
+
+    board.lanes[0].items = [second];
+    const out = serializeBoard(board);
+    expect(out).not.toContain("- [ ] first");
+    expect(out).toContain("> about first");
+    // Still in its own list, not carried into the next one.
+    expect(out.indexOf("> about first")).toBeLessThan(out.indexOf("## Other"));
+    expect(out.indexOf("> about first")).toBeGreaterThan(out.indexOf("## Col"));
+    expect(serializeBoard(parseBoard(out))).toBe(out);
+  });
+
+  test("a block whose card moved to another list stays where it was", () => {
+    const md = doc("## Col", "- first", "", "> about first", "", "## Other", "- x");
+    const board = parseBoard(md);
+    const [first] = board.lanes[0].items;
+    board.lanes[0].items = [];
+    board.lanes[1].items.push(first);
+
+    const out = serializeBoard(board);
+    expect(out).toContain("> about first");
+    expect(out.indexOf("> about first")).toBeLessThan(out.indexOf("## Other"));
+    expect(out.indexOf("- [ ] first")).toBeGreaterThan(out.indexOf("## Other"));
+  });
+
+  test("an archive block whose card was restored is kept in the archive", () => {
+    const md = doc(
+      "## Col",
+      "- card",
+      "",
+      "---",
+      "",
+      "## Archive",
+      "- old",
+      "",
+      "a note about old",
+    );
+    const board = parseBoard(md);
+    const [old] = board.archive;
+    expect(board.archiveExtra?.find((b) => b.lines.includes("a note about old"))?.afterItemId).toBe(
+      old.id
+    );
+
+    board.archive = [];
+    board.lanes[0].items.push(old);
+    const out = serializeBoard(board);
+    // The archive section survives for the block alone.
+    expect(out).toContain("## Archive");
+    expect(out).toContain("a note about old");
+    expect(out.indexOf("a note about old")).toBeGreaterThan(out.indexOf("## Archive"));
+    expect(serializeBoard(parseBoard(out))).toBe(out);
+  });
 });
 
 // ── Task statuses ────────────────────────────────────────
