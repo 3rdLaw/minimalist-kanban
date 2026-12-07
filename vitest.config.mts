@@ -26,6 +26,13 @@ export default defineConfig({
       // into coverage/combined/.
       reporter: [["text", { skipFull: false }], "html", "json"],
       reportsDirectory: "./coverage",
+      // A ratchet, not a target: the unit suite's measured totals
+      // (2026-12-06: 94.95% lines, 93.1% statements, 85.4% branches, 89.36%
+      // functions) rounded down, so `npm run test:coverage` fails when a
+      // change lowers them. Raise them as coverage rises; lowering one is a
+      // decision to state in the commit. Only the coverage run checks them:
+      // `npm test` and the verify gate collect no coverage.
+      thresholds: { lines: 94, statements: 93, branches: 85, functions: 89 },
     },
   },
   resolve: {

@@ -473,6 +473,12 @@ Two things this surfaced that were worth fixing rather than declaring away:
 runs against mocked Obsidian and SortableJS: a covered line there was run
 against the mock, not the app.
 
+It is also a ratchet: `coverage.thresholds` in `vitest.config.mts` holds the
+global totals just under what the suite measured (lines 94, statements 93,
+branches 85, functions 89), and `npm run test:coverage` exits non-zero below
+any of them. Raise them when coverage rises. `npm test`, and so the verify
+gate, collects no coverage and does not check them.
+
 `npm run test:e2e:coverage` (`scripts/e2e-coverage.mjs`, sandbox only) builds
 `main.js` unminified with an inline sourcemap (`node esbuild.config.mjs
 coverage`), runs the suite with `E2E_COVERAGE` set, and rebuilds the
