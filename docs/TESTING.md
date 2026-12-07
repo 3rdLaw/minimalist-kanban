@@ -351,6 +351,24 @@ If a fixture ever gets a Markdown table, or the suite starts switching the
 host leaf between two Markdown notes, port the empty-view switch from the
 sibling's `showInHostLeaf()`.
 
+### 12. Put back every leaf a test opens
+
+`showInHostLeaf()` reuses the first *visible* markdown or board leaf. A test
+that opens a note beside the board (new note from card: a split) or in a new
+tab (Ctrl-click on a link) leaves a second candidate behind, and a new tab
+also hides the board's own tab, so "the visible leaf" is no longer the
+board's. Take `leafSnapshot()` before, `restoreLeaves()` in a `finally`
+(detaches every leaf the test added and re-activates the one that was
+active), and assert on a leaf by its id (`leafShowing()`, `leafView()`), not
+on whichever leaf is visible.
+
+The settings window has the same trap in another form: 1.12.7 shows it as a
+modal in the main window, but 1.15.1 opens it as a window of its own (a
+second BrowserWindow in the same renderer: same `app`, a different
+`document`, measured 2026-12-06). So the settings test reaches the tab
+through `app.setting.activeTab.containerEl`, never `document.querySelector`,
+and closes it with `app.setting.close()` in a `finally`.
+
 ## Running code in the page: `evalFn`
 
 Prefer `evalFn` to `evaluate()` for new code:
@@ -486,8 +504,9 @@ Case-insensitive substring of the test name. Everything else is skipped and the
 summary reports the skip count. A full sandbox run is ~45s (~2 minutes live);
 one test is a few seconds, sandbox startup included.
 
-**Every test passes on its own.** All 28 were verified individually, not
-inferred — if one only passes as part of a full run, that is a bug in the test.
+**Every test passes on its own.** All 42 were verified individually, not
+inferred (last on 2026-12-06, each in its own sandbox) — if one only passes as
+part of a full run, that is a bug in the test.
 
 ## Every test sets up its own state
 
