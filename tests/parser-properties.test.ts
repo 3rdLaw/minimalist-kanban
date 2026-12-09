@@ -317,6 +317,12 @@ const ALPHABET = [
   "### H3",
   "> quote",
   "| a | b |",
+  "<!--",
+  "-->",
+  "<!-- inline -->",
+  "%%",
+  "  %%",
+  "- [ ] card %%",
 ];
 
 describe("property: fuzzed documents are stable under a second save", () => {

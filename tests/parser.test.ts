@@ -433,6 +433,128 @@ describe("content preservation", () => {
     expect(reparsed.lanes[0].items).toHaveLength(1);
   });
 
+  describe("multiline comments", () => {
+    const titles = (board: Board) => board.lanes.map((l) => [l.title, l.items.map((i) => i.title)]);
+
+    test("cards in an HTML comment are not cards, and save unchanged", () => {
+      const md = doc("## Todo", "<!--", "- [ ] hidden draft", "-->", "- [ ] visible");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["visible"]]]);
+      expect(serializeBoard(board)).toBe(md);
+    });
+
+    test("headings, archive markers and fences in a comment are not structure", () => {
+      for (const [open, close] of [["<!--", "-->"], ["%%", "%%"]]) {
+        const md = doc(
+          "## Todo",
+          "- [ ] a",
+          open,
+          "## Hidden lane",
+          "- [ ] hidden",
+          "```",
+          "---",
+          "",
+          "## Archive",
+          "- [ ] hidden archived",
+          close,
+          "- [ ] b"
+        );
+        const board = parseBoard(md);
+        expect(titles(board), open).toEqual([["Todo", ["a", "b"]]]);
+        expect(board.archive, open).toEqual([]);
+        expect(serializeBoard(board), open).toBe(md);
+      }
+    });
+
+    test("a comment opened and closed on one line hides nothing after it", () => {
+      const md = doc(
+        "## Todo",
+        "<!-- note -->",
+        "- [ ] a",
+        "%% note %%",
+        "- [ ] b",
+        "<!-->",
+        "- [ ] c",
+        "%%%%",
+        "- [ ] d"
+      );
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["a", "b", "c", "d"]]]);
+      expect(serializeBoard(board)).toBe(md);
+    });
+
+    test("the comment ends on the line holding its closing delimiter", () => {
+      const md = doc("## Todo", "<!-- start", "- [ ] hidden", "end --> trailing", "- [ ] live", "%% a", "- [ ] hidden 2", "b %%", "- [ ] live 2");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["live", "live 2"]]]);
+      expect(serializeBoard(board)).toBe(md);
+    });
+
+    test("the other comment syntax does not close a comment", () => {
+      const md = doc("## Todo", "<!--", "%%", "- [ ] hidden", "-->", "- [ ] live");
+      expect(titles(parseBoard(md))).toEqual([["Todo", ["live"]]]);
+    });
+
+    test("only a comment at the start of a line opens a block", () => {
+      // Inside a card's text, or after other text, a comment is card or
+      // paragraph text, as CommonMark has it: it ends with its block.
+      const md = doc("## Todo", "- [ ] a <!--", "  - inside a", "text %%", "- [ ] b", "-->");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["a <!--\n- inside a", "b"]]]);
+      expect(serializeBoard(board)).toBe(
+        doc("## Todo", "- [ ] a <!--", "  - inside a", "text %%", "- [ ] b", "-->")
+      );
+    });
+
+    test("a comment indented as card text stays card text", () => {
+      const md = doc("## Todo", "- [ ] a", "  <!--", "  - inside a", "  -->", "- [ ] b");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["a\n<!--\n- inside a\n-->", "b"]]]);
+    });
+
+    test("a comment opener inside a fence is code, not a comment", () => {
+      const md = doc("## Todo", "```", "<!--", "%%", "```", "- [ ] live");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["live"]]]);
+      expect(serializeBoard(board)).toBe(md);
+    });
+
+    test("an unclosed comment runs to the end of the file and saves unchanged", () => {
+      const md = doc("## Todo", "- [ ] a", "", "<!--", "- [ ] hidden", "", "## Hidden", "- [ ] hidden 2");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["a"]]]);
+      const out = serializeBoard(board);
+      expect(out).toBe(md);
+      expect(serializeBoard(parseBoard(out))).toBe(out);
+    });
+
+    test("a comment before the first list is kept in the preamble", () => {
+      const md = doc("%%", "## Not a list", "%%", "", "## Todo", "- [ ] a");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["a"]]]);
+      expect(board.preamble).toEqual(["%%", "## Not a list", "%%"]);
+      expect(serializeBoard(board)).toBe(md);
+    });
+
+    test("moving and archiving the cards around a comment keeps it whole and closed", () => {
+      const md = doc("## Todo", "- [ ] before", "<!--", "- [ ] hidden", "-->", "- [ ] after", "", "## Done", "- [ ] x");
+      const board = parseBoard(md);
+      const [todo, done] = board.lanes;
+      const [before, after] = todo.items;
+      // The card the comment follows moves to another list; the one after it is archived.
+      todo.items = [];
+      done.items.push(before);
+      board.archive.push(after);
+
+      const out = serializeBoard(board);
+      const reparsed = parseBoard(out);
+      expect(titles(reparsed)).toEqual([["Todo", []], ["Done", ["x", "before"]]]);
+      expect(reparsed.archive.map((i) => i.title)).toEqual(["after"]);
+      expect(out).toContain("<!--\n- [ ] hidden\n-->");
+      expect(serializeBoard(reparsed)).toBe(out);
+    });
+  });
+
   test("text before the first lane is preserved as preamble", () => {
     const md =
       "---\nkanban-plugin: board\n---\n\nSome intro the user wrote.\n\n## To Do\n- task\n";

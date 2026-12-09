@@ -41,6 +41,21 @@ function closesFence(open: Fence, run: { fence: Fence; info: string }): boolean 
 }
 
 /**
+ * A multiline comment hides everything up to its closing delimiter, headings
+ * and list items included. Only a comment that starts a line (at the left
+ * margin, like an HTML block in CommonMark) and is not closed on that same
+ * line opens one; the returned string is the delimiter that closes it.
+ * `<!--` closes at the first line containing `-->` (the opening line
+ * included, so `<!-->` is already closed); Obsidian's `%%` closes at the
+ * next `%%`.
+ */
+function opensComment(trimmed: string): string | null {
+  if (trimmed.startsWith("<!--")) return trimmed.includes("-->") ? null : "-->";
+  if (trimmed.startsWith("%%")) return trimmed.includes("%%", 2) ? null : "%%";
+  return null;
+}
+
+/**
  * `---` only starts the archive section when the next non-blank line
  * is an "## Archive" heading. Any other `---` is user content
  * (e.g. a thematic break) and is preserved verbatim.
@@ -84,6 +99,8 @@ export function parseBoard(markdown: string): Board {
   let inArchive = false;
   let awaitingArchiveHeading = false;
   let openFence: Fence | null = null;
+  /** The delimiter that closes the comment being read, if one is open. */
+  let commentCloser: string | null = null;
 
   const pushExtra = (line: string) => {
     const extra = inArchive ? archiveExtra : currentLane?.extra;
@@ -113,6 +130,17 @@ export function parseBoard(markdown: string): Board {
       continue;
     }
 
+    // Inside a multiline comment nothing is structural either: the comment,
+    // delimiters included, is one opaque block at its original anchor.
+    if (commentCloser) {
+      // An unterminated comment runs to the end of the file; the empty
+      // element after its final newline is not part of it (see below).
+      if (i === lines.length - 1 && line === "") break;
+      pushExtra(line);
+      if (line.includes(commentCloser)) commentCloser = null;
+      continue;
+    }
+
     // Continuation line of the current item. This must run before the
     // structural checks below so card text containing "---", "## " or
     // "```" lines can't corrupt the board on re-parse. A whitespace-only
@@ -124,6 +152,14 @@ export function parseBoard(markdown: string): Board {
       // continuation. Any additional indentation is card content (for
       // example, an indented code block) and must survive a save unchanged.
       currentItem.title += "\n" + (line.startsWith("\t") ? line.slice(1) : line.slice(2));
+      continue;
+    }
+
+    const closer = structural ? opensComment(trimmed) : null;
+    if (closer) {
+      commentCloser = closer;
+      currentItem = null;
+      pushExtra(line);
       continue;
     }
 
