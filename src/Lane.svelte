@@ -42,6 +42,8 @@
   let newItemTitle = "";
   let addCardInput;
   let linkSuggest;
+  // The board can be renamed or moved while this list is mounted.
+  $: linkSuggest?.setSourcePath(filePath);
   let laneMenu;
   /** Whether the add-card box has focus: the submit button shows only then. */
   let addFocused = false;

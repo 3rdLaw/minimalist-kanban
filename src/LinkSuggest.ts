@@ -39,6 +39,11 @@ export class LinkSuggest {
     };
   }
 
+  /** The board was renamed or moved: resolve and write links from its new path. */
+  setSourcePath(sourcePath: string): void {
+    this.sourcePath = sourcePath;
+  }
+
   private static createContainer(doc: Document): HTMLDivElement {
     const el = doc.createElement("div");
     el.className = "suggestion-container kb-link-suggest";

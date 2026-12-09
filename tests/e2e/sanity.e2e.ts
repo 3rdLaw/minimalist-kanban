@@ -2531,6 +2531,62 @@ test("context menu: new note from card makes the note, opens it, and links the c
   }
 });
 
+const MOVE_BOARD_FILE = "E2E Move Board";
+const MOVE_FOLDER = "E2E Moved";
+const MOVED_BOARD_PATH = `${MOVE_FOLDER}/${MOVE_BOARD_FILE}.md`;
+const MOVED_CARD = "E2E note beside a moved board";
+
+/** Move a file with Obsidian's own rename (as the file explorer does), making the folder first. */
+function moveFile(from: string, to: string): void {
+  evalFn((f: string, t: string) => {
+    const file = app.vault.getAbstractFileByPath(f);
+    if (!file) throw new Error(`no file ${f}`);
+    const folder = t.substring(0, t.lastIndexOf("/"));
+    const ready = !folder || app.vault.getAbstractFileByPath(folder)
+      ? Promise.resolve()
+      : app.vault.createFolder(folder).then(() => undefined);
+    void ready.then(() => app.fileManager.renameFile(file, t));
+  }, from, to);
+  waitUntil(() => vaultHas(to), (has) => has, 5000);
+}
+
+test("context menu: after the open board moves, a new note from a card goes beside it", () => {
+  const rootPath = `${MOVE_BOARD_FILE}.md`;
+  const notePath = `${MOVE_FOLDER}/${MOVED_CARD}.md`;
+  for (const p of [notePath, MOVED_BOARD_PATH, `${MOVED_CARD}.md`]) {
+    createdPaths.add(p);
+    cli(`delete path="${p}" permanent`);
+  }
+  setupBoard(MOVE_BOARD_FILE, rootPath, [
+    "---", "kanban-plugin: board", "---", "",
+    "## One", `- ${MOVED_CARD}`, "",
+  ].join("\\n"), "1");
+  const snap = leafSnapshot();
+  const boardLeaf = leafShowing(rootPath);
+  try {
+    // The view follows its file into the folder, without a remount.
+    moveFile(rootPath, MOVED_BOARD_PATH);
+    waitUntil(() => leafView(boardLeaf), (v) => v?.file === MOVED_BOARD_PATH, 5000);
+
+    openCardMenu(MOVED_CARD);
+    clickMenuItem("New note from card");
+    waitUntil(() => vaultHas(notePath), (has) => has, 8000);
+    assert.ok(!vaultHas(`${MOVED_CARD}.md`), "the note was made at the board's old location");
+    waitFor(`read path="${MOVED_BOARD_PATH}"`, (c) => c.includes(`${MOVED_CARD}]]`), 8000);
+  } finally {
+    restoreLeaves(snap);
+    // Put the board back at the root (the host leaf is showing it), then
+    // remove the note and the folder, which the end-of-run sweep cannot.
+    if (vaultHas(MOVED_BOARD_PATH)) moveFile(MOVED_BOARD_PATH, rootPath);
+    cli(`delete path="${notePath}" permanent`);
+    evalFn((folder: string) => {
+      const f = app.vault.getAbstractFileByPath(folder);
+      if (f) void app.vault.delete(f, true);
+    }, MOVE_FOLDER);
+    waitUntil(() => vaultHas(MOVE_FOLDER), (has) => !has, 5000);
+  }
+});
+
 // ── Links in cards ──────────────────────────────────────
 
 const LINK_BOARD_FILE = "E2E Link Board";

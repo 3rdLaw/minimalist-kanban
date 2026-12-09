@@ -104,6 +104,7 @@ export class TextFileView {
 
   requestSave() {}
   save(_clear?: boolean): Promise<void> { return Promise.resolve(); }
+  onRename(_file: TFile): Promise<void> { return Promise.resolve(); }
 }
 
 export class Plugin {

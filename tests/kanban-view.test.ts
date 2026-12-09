@@ -3,7 +3,8 @@ import { fireEvent } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { KanbanView, KANBAN_VIEW_TYPE } from "../src/KanbanView";
 import { DEFAULT_SETTINGS } from "../src/settings";
-import { Notice, TFile } from "obsidian";
+import { MarkdownRenderer, Notice, TFile } from "obsidian";
+import { LinkSuggest } from "../src/LinkSuggest";
 import SortableMock from "./mocks/sortablejs";
 
 const MD =
@@ -481,6 +482,86 @@ describe("KanbanView", () => {
 
       expect(view.getViewData()).toContain("- [ ] [[Task A]]");
       expect(view.getViewData()).toContain("- [ ] Task C");
+    });
+
+    describe("the open board is renamed or moved", () => {
+      async function moveBoard(view: KanbanView, path: string) {
+        view.file!.path = path;
+        await view.onRename(view.file!);
+        await tick();
+      }
+
+      test("a new note from a card goes beside the board's new path", async () => {
+        const { view } = makeAttachedView();
+        view.file!.path = "Old/Board.md";
+        const generateMarkdownLink = vi.fn().mockReturnValue("[[Task A]]");
+        (view as any).app = {
+          vault: {
+            create: vi.fn().mockResolvedValue({ path: "New/Task A.md" }),
+            getAbstractFileByPath: vi.fn().mockReturnValue(null),
+            getAllLoadedFiles: vi.fn().mockReturnValue([]),
+          },
+          workspace: { getLeaf: vi.fn().mockReturnValue({ openFile: vi.fn().mockResolvedValue(undefined) }) },
+          fileManager: { generateMarkdownLink },
+        };
+        view.setViewData(MD, true);
+
+        await moveBoard(view, "New/Board.md");
+        // An in-place external update keeps the same mounted component.
+        view.setViewData(REMOTE_CARD, false);
+        const menu = await openCardMenu(view, 0);
+        await menu.findItem("New note from card")._onClick();
+
+        expect((view as any).app.vault.create).toHaveBeenCalledWith("New/Task A.md", "");
+        expect(generateMarkdownLink).toHaveBeenCalledWith({ path: "New/Task A.md" }, "New/Board.md");
+      });
+
+      test("cards render again against the new path, and typed text stays", async () => {
+        const { view } = makeAttachedView();
+        view.setViewData(MD, true);
+        const input = addCardInput(view);
+        input.focus();
+        await fireEvent.input(input, { target: { value: "half-typed card" } });
+        const render = vi.spyOn(MarkdownRenderer, "render");
+
+        try {
+          await moveBoard(view, "New/Board.md");
+
+          const paths = render.mock.calls.map((call) => call[3]);
+          expect(paths).toEqual(["New/Board.md", "New/Board.md"]);
+          expect(addCardInput(view)).toBe(input);
+          expect(input.value).toBe("half-typed card");
+          expect(document.activeElement).toBe(input);
+          expect(Notice.instances).toHaveLength(0);
+        } finally {
+          render.mockRestore();
+        }
+      });
+
+      test("link suggestions already open take the new path", async () => {
+        const { view } = makeAttachedView();
+        view.setViewData(MD, true);
+        await editCard(view, 0, "Task A, edited");
+        // The card editor attaches its suggester a tick after it opens.
+        await new Promise((r) => setTimeout(r, 0));
+        const setSourcePath = vi.spyOn(LinkSuggest.prototype, "setSourcePath");
+
+        try {
+          await moveBoard(view, "New/Board.md");
+
+          // Both lists' add-card boxes and the open card editor.
+          expect(setSourcePath.mock.calls).toEqual([
+            ["New/Board.md"],
+            ["New/Board.md"],
+            ["New/Board.md"],
+          ]);
+          expect(view.contentEl.querySelector<HTMLTextAreaElement>(".kb-item-edit")!.value).toBe(
+            "Task A, edited"
+          );
+        } finally {
+          setSourcePath.mockRestore();
+        }
+      });
     });
   });
 });

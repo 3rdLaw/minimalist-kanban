@@ -1,4 +1,4 @@
-import { Notice, TextFileView, WorkspaceLeaf } from "obsidian";
+import { Notice, TextFileView, TFile, WorkspaceLeaf } from "obsidian";
 import { flushSync, mount, unmount } from "svelte";
 import type { Board } from "./types";
 import type KanbanBoardPlugin from "./main";
@@ -154,6 +154,17 @@ export class KanbanView extends TextFileView {
     const drafts = this.collectDrafts();
     this.destroyComponent();
     this.rescueDrafts(drafts, CLOSED_BEFORE_ADDED);
+  }
+
+  /**
+   * Obsidian calls this when the open file is renamed or moved; the view
+   * keeps its content, so the mounted board (and any text being typed in it)
+   * stays. Links and new notes resolve against the board's path, so the new
+   * one is handed down to it.
+   */
+  async onRename(file: TFile): Promise<void> {
+    await super.onRename(file);
+    if (this.props) this.props.filePath = file.path;
   }
 
   onSettingsChanged() {

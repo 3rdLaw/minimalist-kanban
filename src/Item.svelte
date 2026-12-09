@@ -22,17 +22,22 @@
   let editInput;
   let titleEl;
   let lastRenderedTitle = "";
+  /** The board path the title was last rendered against: links resolve from it. */
+  let lastRenderedPath = "";
   let renderVersion = 0;
   let linkSuggest;
+  // The board can be renamed or moved while this card is being edited.
+  $: linkSuggest?.setSourcePath(filePath);
 
   // When Enter adds a new line it cannot submit, so a button must.
   $: enterNewline = enterAddsNewline(settings, Platform.isMobile);
 
   function renderMarkdown(el) {
     if (!el || !app) return;
-    if (lastRenderedTitle === item.title) return;
+    if (lastRenderedTitle === item.title && lastRenderedPath === filePath) return;
     const version = ++renderVersion;
     lastRenderedTitle = item.title;
+    lastRenderedPath = filePath;
     const title = item.title;
     // Render off-DOM: an older asynchronous render must never be able to
     // append stale content into the visible card while a newer one is pending.

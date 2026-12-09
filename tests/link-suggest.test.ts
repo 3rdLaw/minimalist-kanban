@@ -352,6 +352,24 @@ describe("LinkSuggest", () => {
     });
   });
 
+  test("writes links from the source path set after the board moved", () => {
+    const app = makeApp();
+    ({ textarea, suggest } = setup(app));
+    suggest.setSourcePath("New/Board.md");
+
+    typeInto(textarea, "[[Meeting Notes#");
+    expect(app.metadataCache.getFirstLinkpathDest).toHaveBeenLastCalledWith(
+      "Meeting Notes",
+      "New/Board.md"
+    );
+    typeInto(textarea, "[[meet");
+    suggest.handleKeydown(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(app.metadataCache.fileToLinktext).toHaveBeenLastCalledWith(
+      expect.objectContaining({ basename: "Meeting Notes" }),
+      "New/Board.md"
+    );
+  });
+
   // ── Lifecycle ─────────────────────────────────────────
 
   describe("lifecycle", () => {
