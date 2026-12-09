@@ -475,7 +475,7 @@ describe("content preservation", () => {
         "- [ ] b",
         "<!-->",
         "- [ ] c",
-        "%%%%",
+        "%%% x %%",
         "- [ ] d"
       );
       const board = parseBoard(md);
@@ -552,6 +552,164 @@ describe("content preservation", () => {
       expect(reparsed.archive.map((i) => i.title)).toEqual(["after"]);
       expect(out).toContain("<!--\n- [ ] hidden\n-->");
       expect(serializeBoard(reparsed)).toBe(out);
+    });
+
+    // The `%%` cases below pin what Obsidian 1.12.7's reading view (and its
+    // metadata cache, which agrees) shows for the same text in a plain note;
+    // see opensComment and ListItem in src/parser.ts. Each also checks that a
+    // save is a fixed point.
+    const saved = (md: string) => {
+      const out = serializeBoard(parseBoard(md));
+      expect(serializeBoard(parseBoard(out))).toBe(out);
+      return out;
+    };
+
+    test("a %% in a card's text does not pair with a later lone %%, which opens a comment", () => {
+      // The editor's highlighting pairs them and greys out "a2"; reading view
+      // shows "a2" and hides "a3".
+      for (const first of ["- [ ] a1 %%", "para %%"]) {
+        const md = doc("## Todo", first, "- [ ] a2", "%%", "- [ ] a3");
+        const board = parseBoard(md);
+        expect(titles(board), first).toEqual([["Todo", first === "para %%" ? ["a2"] : ["a1 %%", "a2"]]]);
+        expect(saved(md), first).toBe(md);
+      }
+    });
+
+    test("a %% in inline code still opens and closes comments", () => {
+      // Reading view does not exempt code spans: `%%` in one does not open a
+      // comment mid-line (it is not at the start), but closes an open one.
+      expect(titles(parseBoard(doc("## Todo", "- [ ] c1 `%%`", "- [ ] c2", "%%", "- [ ] c3")))).toEqual([
+        ["Todo", ["c1 `%%`", "c2"]],
+      ]);
+      const md = doc("## Todo", "%%", "- [ ] g1", "`%%`", "- [ ] g2", "%%", "- [ ] g3");
+      expect(titles(parseBoard(md))).toEqual([["Todo", ["g2"]]]);
+      expect(saved(md)).toBe(md);
+    });
+
+    test("a comment's closing %% inside a fence closes it, and the fence's end opens one", () => {
+      const md = doc("## Todo", "%%", "```", "%%", "```", "- [ ] c2", "```");
+      expect(titles(parseBoard(md))).toEqual([["Todo", []]]);
+      expect(saved(md)).toBe(md);
+    });
+
+    test("an unclosed %% comment hides the rest of the file; an unclosed inline %% hides nothing", () => {
+      expect(titles(parseBoard(doc("## Todo", "- [ ] e1", "%%", "- [ ] e2", "", "## Next", "- [ ] e3")))).toEqual([
+        ["Todo", ["e1"]],
+      ]);
+      expect(titles(parseBoard(doc("## Todo", "- [ ] e1 %%", "- [ ] e2", "", "## Next", "- [ ] e3")))).toEqual([
+        ["Todo", ["e1 %%", "e2"]],
+        ["Next", ["e3"]],
+      ]);
+    });
+
+    test("the %% delimiter is the whole run of % that opens the comment", () => {
+      const cases: [string[], string[]][] = [
+        [["%%%", "- [ ] a", "%%", "- [ ] b"], []],
+        [["%%%", "- [ ] a", "%%%", "- [ ] b"], ["b"]],
+        [["%%%", "- [ ] a", "%%%%", "- [ ] b"], ["b"]],
+        [["%%%%", "- [ ] a", "%%%", "- [ ] b"], []],
+        [["%%%%", "- [ ] a", "%%%%", "- [ ] b"], ["b"]],
+        [["%%%%", "- [ ] a", "%%", "- [ ] b", "%%", "- [ ] c"], []],
+        [["%%%%%", "- [ ] a"], []],
+        [["text", "%%%%", "- [ ] a"], []],
+        [["%% x %%%", "- [ ] a"], ["a"]],
+        [["%%% x %%%", "- [ ] a"], ["a"]],
+        [["%%x", "- [ ] a", "%%", "- [ ] b"], ["b"]],
+      ];
+      for (const [body, live] of cases) {
+        const md = doc("## Todo", ...body);
+        expect(titles(parseBoard(md)), body.join(" / ")).toEqual([["Todo", live]]);
+        expect(saved(md), body.join(" / ")).toBe(md);
+      }
+    });
+
+    test("text after the closing %% on its line is read as a line of its own", () => {
+      // Plain text stays in the comment's block, byte for byte.
+      const tail = doc("## Todo", "- [ ] b1", "%%", "- [ ] b2", "end %% tail", "- [ ] b3");
+      expect(titles(parseBoard(tail))).toEqual([["Todo", ["b1", "b3"]]]);
+      expect(saved(tail)).toBe(tail);
+
+      // Another comment, or a fence, starts there and keeps the line whole.
+      for (const close of ["%%%%", "x %%%%", "x %% %%", "%% %% y"]) {
+        const md = doc("## Todo", "%%", "- [ ] a", close, "- [ ] b", "%%", "- [ ] c");
+        expect(titles(parseBoard(md)), close).toEqual([["Todo", ["c"]]]);
+        expect(saved(md), close).toBe(md);
+      }
+      const fence = doc("## Todo", "%%", "- [ ] a", "x %%```", "- [ ] b", "```", "- [ ] c");
+      expect(titles(parseBoard(fence))).toEqual([["Todo", ["c"]]]);
+      expect(saved(fence)).toBe(fence);
+
+      // An indented code block is not a card.
+      const code = doc("## Todo", "%%", "- [ ] a", "x %%    - b", "- [ ] c");
+      expect(titles(parseBoard(code))).toEqual([["Todo", ["c"]]]);
+      expect(saved(code)).toBe(code);
+    });
+
+    test("a card or list after the closing %% is live, and is saved on its own line", () => {
+      const md = doc("## Todo", "%%", "- [ ] a", "x %%- [ ] b", "  cont", "- [ ] c");
+      expect(titles(parseBoard(md))).toEqual([["Todo", ["b\ncont", "c"]]]);
+      expect(saved(md)).toBe(doc("## Todo", "%%", "- [ ] a", "x %%", "- [ ] b", "  cont", "- [ ] c"));
+
+      for (const close of ["%% - b", "x %%- b", "x %%  - b", "x %%- b %% y"]) {
+        const board = parseBoard(doc("## Todo", "%%", "- [ ] a", close, "- [ ] c"));
+        expect(board.lanes[0].items.map((i) => i.title.split(" ")[0]), close).toEqual(["b", "c"]);
+      }
+
+      const lane = doc("## Todo", "%%", "- [ ] a", "x %% ## Next", "- [ ] b");
+      expect(titles(parseBoard(lane))).toEqual([["Todo", []], ["Next", ["b"]]]);
+      expect(saved(lane)).toBe(doc("## Todo", "%%", "- [ ] a", "x %%", "", "## Next", "- [ ] b"));
+    });
+
+    test("a %% comment inside a list item ends with the item", () => {
+      // Indented to the card's text after a blank line, the comment is the
+      // card's: the next card ends it, and the lone %% after that opens one.
+      const cases: [string[], string[]][] = [
+        [["- [ ] x", "", "  %%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
+        [["- [ ] x", "", "   %%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
+        [["- [ ] x", "", "  %%%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
+        [["- [ ] x", "", "  para", "", "  %%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
+        [["- [ ] x", "", "  %%", "", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
+        // Closed after a blank line, inside the card.
+        [["- [ ] x", "- [ ] y", "  %%", "", "  %%", "- [ ] z"], ["x", "y\n%%", "z"]],
+        // What the comment hides is not a card.
+        [["- [ ] x", "", "  %%", "  - [ ] n", "- [ ] y"], ["x", "y"]],
+        [["- [ ] x", "", "  %%", "", "  more", "- [ ] y"], ["x", "y"]],
+        // Less indented than the card's text, it is the file's comment.
+        [["- [ ] x", "", " %%", "- [ ] y", "%%", "- [ ] z"], ["x", "z"]],
+        [["- [ ] x", " %%", "- [ ] y", "%%", "- [ ] z"], ["x", "z"]],
+        // A %% at the margin is a new comment of the file's, even while the
+        // card's own is open; so is one after an unindented line.
+        [["- [ ] x", "  %%", "%%", "- [ ] y"], ["x\n%%"]],
+        [["- [ ] x", "", "  %%", "text", "%%", "- [ ] y"], ["x"]],
+        [["- [ ] x", "  %%", "text", "%%", "- [ ] y"], ["x\n%%"]],
+        // An unindented <!-- straight after the card's text is lazy text in
+        // the card's comment, not an HTML comment.
+        [["- [ ] x", "  %%", "<!--", "- [ ] y", "-->", "- [ ] z"], ["x\n%%", "y", "z"]],
+        // An HTML comment is not scoped to the card: it runs to its -->.
+        [["- [ ] x", "", "  <!--", "- [ ] y", "-->", "- [ ] z"], ["x", "z"]],
+      ];
+      for (const [body, live] of cases) {
+        const md = doc("## Todo", ...body);
+        const label = body.join(" / ");
+        expect(titles(parseBoard(md))[0], label).toEqual(["Todo", live]);
+        expect(saved(md), label).toBe(md);
+      }
+      // A list name ends the card, and its comment.
+      const lane = doc("## Todo", "- [ ] x", "", "  %%", "## H", "- [ ] y", "%%", "- [ ] z");
+      expect(titles(parseBoard(lane))).toEqual([
+        ["Todo", ["x"]],
+        ["H", ["y"]],
+      ]);
+      saved(lane);
+    });
+
+    test("a card's comment scope starts at column 2 whatever its marker, so a save is a fixed point", () => {
+      // Obsidian puts "-   x"'s text at column 4, so there "  %%" is the
+      // file's comment (hiding y, showing z) until the first save writes the
+      // card as "- [ ] x"; after it, Obsidian reads the file as the board does.
+      const md = doc("## Todo", "-   x", "", "  %%", "- y", "%%", "- z");
+      expect(titles(parseBoard(md))).toEqual([["Todo", ["x", "y"]]]);
+      saved(md);
     });
   });
 

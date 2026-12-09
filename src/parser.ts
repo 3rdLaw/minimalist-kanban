@@ -46,13 +46,83 @@ function closesFence(open: Fence, run: { fence: Fence; info: string }): boolean 
  * margin, like an HTML block in CommonMark) and is not closed on that same
  * line opens one; the returned string is the delimiter that closes it.
  * `<!--` closes at the first line containing `-->` (the opening line
- * included, so `<!-->` is already closed); Obsidian's `%%` closes at the
- * next `%%`.
+ * included, so `<!-->` is already closed), and the rest of that line stays
+ * in the comment's block.
+ *
+ * `%%` follows what Obsidian's reading view and metadata cache do, measured
+ * in Obsidian 1.12.7. (The editor's syntax highlighting disagrees: it pairs
+ * every `%%` in the file, so after `- a %%` it greys out the lines up to the
+ * next `%%`, where reading view shows them. The board follows reading view.)
+ *
+ * - The opening delimiter is the whole run of `%` starting the line, and the
+ *   comment closes at the next occurrence of that run: `%%%` closes at
+ *   `%%%`, not at `%%`, and a line of `%%%%` opens a comment.
+ * - A line that also holds `%%` after that run is a paragraph with an inline
+ *   comment, not a block (`%% note %%`, `%%% x %%`).
+ * - `%%` anywhere but the start of a line (in a card's text, after a word)
+ *   opens nothing beyond its own paragraph, so a later lone `%%` opens a new
+ *   comment rather than closing it.
+ * - What follows the closing delimiter on its line is read as the start of
+ *   a line: `end %% - card` closes the comment and starts a card, and
+ *   `end %% %%` opens another comment.
+ * - A `%%` that opens inside a list item ends with the item. See ListItem.
  */
 function opensComment(trimmed: string): string | null {
   if (trimmed.startsWith("<!--")) return trimmed.includes("-->") ? null : "-->";
-  if (trimmed.startsWith("%%")) return trimmed.includes("%%", 2) ? null : "%%";
+  const run = /^%{2,}/.exec(trimmed)?.[0];
+  if (run) return trimmed.includes("%%", run.length) ? null : run;
   return null;
+}
+
+/** A list item as the board reads one: a card, with or without a task box. */
+const LIST_ITEM = /^[-*]\s+(?:\[([^[\]])\]\s+)?(\S.*)/;
+/** A task box with no text: a list item, but not a card. */
+const BARE_TASK = /^[-*]\s+\[[^[\]]\]\s*$/;
+
+/** The width of a line's indentation, counting a tab to the next stop of 4. */
+function indentColumns(line: string): number {
+  let col = 0;
+  for (const ch of line) {
+    if (ch === " ") col++;
+    else if (ch === "\t") col += 4 - (col % 4);
+    else break;
+  }
+  return col;
+}
+
+/** The column a card's text starts at, as the board writes and reads it. */
+const ITEM_TEXT_COLUMN = 2;
+
+/**
+ * The list item a `%%` comment opening on the current line is scoped to.
+ * In Obsidian a `%%` that opens inside a list item (on a line indented to
+ * the item's text, straight after it or after blank lines) hides the rest
+ * of the item and ends with it, at the next line that starts a block of its
+ * own (a list item, a heading, a fence or a `%%` at the margin) or at a
+ * line outdented from the item's text after a blank line. An outdented line
+ * that starts no block and follows no blank line is a lazy continuation of
+ * the item and stays in its comment: so `<!--` there opens nothing.
+ * Measured in Obsidian 1.12.7.
+ *
+ * The item's text is taken to start at column 2, where the board writes
+ * every card's text and where it reads continuation lines from. Obsidian
+ * goes by the item's own marker (`-   x` puts it at column 4), but the
+ * first save rewrites that marker as `- [ ] `, and a save must not change
+ * what the next one reads.
+ */
+interface ListItem {
+  /** The run of `%` that closes the comment open in the item, if any. */
+  comment: string | null;
+  /** A blank line has been read since the item's last line. */
+  blank: boolean;
+}
+
+/** Whether a line starts a block of its own, which ends a list item's lazy text. */
+function startsBlock(line: string, trimmed: string): boolean {
+  return (
+    isStructural(line) &&
+    /^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>|`{3,}|~{3,}|%%)/.test(trimmed)
+  );
 }
 
 /**
@@ -101,6 +171,8 @@ export function parseBoard(markdown: string): Board {
   let openFence: Fence | null = null;
   /** The delimiter that closes the comment being read, if one is open. */
   let commentCloser: string | null = null;
+  /** The list item a `%%` comment opening now would belong to. */
+  let listItem: ListItem | null = null;
 
   const pushExtra = (line: string) => {
     const extra = inArchive ? archiveExtra : currentLane?.extra;
@@ -136,9 +208,66 @@ export function parseBoard(markdown: string): Board {
       // An unterminated comment runs to the end of the file; the empty
       // element after its final newline is not part of it (see below).
       if (i === lines.length - 1 && line === "") break;
+      const at = line.indexOf(commentCloser);
+      if (at >= 0) {
+        const end = at + commentCloser.length;
+        const html = commentCloser === "-->";
+        commentCloser = null;
+        // After a `%%` comment the rest of the line is read as a line of its
+        // own (see opensComment). One that opens a comment or a fence leaves
+        // the line whole; one that is a card or a list name is split off
+        // onto its own line, as the serializer will write it anyway.
+        const rest = html ? "" : line.slice(end);
+        const restTrimmed = rest.trim();
+        if (restTrimmed !== "" && isStructural(rest)) {
+          const reopened = opensComment(restTrimmed);
+          const fence = reopened ? null : fenceRun(restTrimmed);
+          if (reopened) commentCloser = reopened;
+          else if (fence) openFence = fence.fence;
+          else if (
+            (!inArchive && restTrimmed.startsWith("## ")) ||
+            ((inArchive || currentLane) &&
+              LIST_ITEM.test(restTrimmed) &&
+              !BARE_TASK.test(restTrimmed))
+          ) {
+            pushExtra(line.slice(0, end));
+            lines.splice(i + 1, 0, rest);
+            continue;
+          }
+        }
+      }
       pushExtra(line);
-      if (line.includes(commentCloser)) commentCloser = null;
       continue;
+    }
+
+    // A `%%` comment inside a list item ends with the item (see ListItem).
+    if (listItem) {
+      const col = indentColumns(line);
+      if (trimmed === "") listItem.blank = true;
+      else if (col >= ITEM_TEXT_COLUMN) {
+        listItem.blank = false;
+        const open = listItem.comment;
+        if (open) {
+          if (line.includes(open)) listItem.comment = null;
+        } else if (col - ITEM_TEXT_COLUMN <= 3) {
+          const opened = opensComment(trimmed);
+          if (opened && opened !== "-->") listItem.comment = opened;
+        }
+        // Straight after the item, these lines are card text (below). After
+        // a blank line they are opaque, and open no comment of the file's.
+        if ((open || listItem.comment) && !currentItem) {
+          pushExtra(line);
+          continue;
+        }
+      } else if (listItem.comment && !listItem.blank && !startsBlock(line, trimmed)) {
+        // A lazy continuation line, still inside the item's comment.
+        if (line.includes(listItem.comment)) listItem.comment = null;
+        else if (trimmed.startsWith("<!--")) {
+          currentItem = null;
+          pushExtra(line);
+          continue;
+        }
+      } else listItem = null;
     }
 
     // Continuation line of the current item. This must run before the
@@ -159,6 +288,7 @@ export function parseBoard(markdown: string): Board {
     if (closer) {
       commentCloser = closer;
       currentItem = null;
+      listItem = null;
       pushExtra(line);
       continue;
     }
@@ -167,6 +297,7 @@ export function parseBoard(markdown: string): Board {
     if (run) {
       openFence = run.fence;
       currentItem = null;
+      listItem = null;
       pushExtra(line);
       continue;
     }
@@ -176,6 +307,7 @@ export function parseBoard(markdown: string): Board {
       awaitingArchiveHeading = true;
       currentLane = null;
       currentItem = null;
+      listItem = null;
       lastItem = null;
       continue;
     }
@@ -183,6 +315,7 @@ export function parseBoard(markdown: string): Board {
     // Lane headings
     if (structural && trimmed.startsWith("## ")) {
       currentItem = null;
+      listItem = null;
       if (inArchive && awaitingArchiveHeading && ARCHIVE_HEADING.test(trimmed)) {
         // Consume only the archive marker. Any later headings are user content.
         awaitingArchiveHeading = false;
@@ -201,8 +334,9 @@ export function parseBoard(markdown: string): Board {
 
     // A bare "- [ ]" with no text can't be a card — preserve as text
     // (otherwise the regex below would make a card titled "[ ]")
-    if (structural && /^[-*]\s+\[[^[\]]\]\s*$/.test(trimmed)) {
+    if (structural && BARE_TASK.test(trimmed)) {
       currentItem = null;
+      listItem = { comment: null, blank: false };
       pushExtra(line);
       continue;
     }
@@ -212,10 +346,9 @@ export function parseBoard(markdown: string): Board {
     // plugin treat as a custom status. Only the indent is stripped: the end
     // of the line is card text, and two trailing spaces there are a Markdown
     // hard break before the first continuation line.
-    const match = structural
-      ? line.trimStart().match(/^[-*]\s+(?:\[([^[\]])\]\s+)?(\S.*)/)
-      : null;
+    const match = structural ? line.trimStart().match(LIST_ITEM) : null;
     if (match) {
+      listItem = { comment: null, blank: false };
       // Items before the first lane heading have no home — preserve as text
       if (!inArchive && !currentLane) {
         currentItem = null;

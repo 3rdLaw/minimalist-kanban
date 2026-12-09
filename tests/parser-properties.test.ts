@@ -323,6 +323,11 @@ const ALPHABET = [
   "%%",
   "  %%",
   "- [ ] card %%",
+  "%%%",
+  "%%%%",
+  "x %% %%",
+  "x %%- [ ] split card",
+  "x %% ## Split lane",
 ];
 
 describe("property: fuzzed documents are stable under a second save", () => {

@@ -6,6 +6,7 @@ import * as path from "path";
 import type { App, FileSystemAdapter, MarkdownView, TFile, WorkspaceLeaf } from "obsidian";
 import { initBridge, bridgeTry, bridgeEval, stopBridge, bridgeExpectReload, nap } from "./bridge";
 import { openTarget } from "./obsidian-target";
+import { parseBoard } from "../../src/parser";
 
 /**
  * The renderer's global `app`. It exists ONLY inside functions run in the page
@@ -3106,6 +3107,87 @@ test("external change: a lane rename remounts and hands back the half-typed card
     // The notice stays until dismissed; do not leave it for later tests.
     evaluate("document.querySelectorAll('.kb-draft-dismiss').forEach(b => b.click())");
   }
+});
+
+
+// ── Obsidian's %% comments ──────────────────────────────
+
+/**
+ * The parser's `%%` rules (opensComment and ListItem in src/parser.ts) were
+ * measured against Obsidian's reading view. Its metadata cache agrees with
+ * reading view on every `%%` case measured, so this compares the list items
+ * Obsidian indexes in plain notes against the cards the parser reads from
+ * the same text, through public API only: a newer Obsidian
+ * (E2E_OBSIDIAN_VERSION) that changes the rules fails here. HTML comments
+ * are left out: there the cache lists items reading view hides.
+ */
+const COMMENT_CASES: Record<string, string[]> = {
+  "inline then lone": ["- a1 %%", "- a2", "%%", "- a3"],
+  "paragraph then lone": ["para %%", "", "- a2", "%%", "- a3"],
+  "text after closer": ["- b1", "%%", "- b2", "end %% tail", "- b3"],
+  "card after closer": ["%%", "- a", "x %%- [ ] b", "  cont", "- c"],
+  "indented card after closer": ["%%", "- a", "x %%  - b", "- c"],
+  "code after closer": ["%%", "- a", "x %%    - b", "- c"],
+  "comment after closer": ["%%", "- a", "x %% %%", "- b", "%%", "- c"],
+  "run after closer": ["%%", "- a", "%%%%", "- b", "%%", "- c"],
+  "fence after closer": ["%%", "- a", "x %%```", "- b", "```", "- c"],
+  "fence holds %%": ["- c1", "```", "%%", "```", "- c2", "%%", "- c3", "%%", "- c4"],
+  "inline code opens nothing": ["- c1 `%%`", "- c2", "%%", "- c3"],
+  "inline code closes": ["%%", "- g1", "`%%`", "- g2", "%%", "- g3"],
+  "closer in a fence": ["%%", "```", "%%", "```", "- c2"],
+  "one-line comment": ["%% inline %%", "- d1", "- d2"],
+  "one-line in a card": ["- d0 %% x %% y %%", "- d1", "%%", "- d2"],
+  "unclosed": ["- e1", "%%", "- e2", "", "## Next", "- e3"],
+  "unclosed inline": ["- e1 %%", "- e2", "", "## Next", "- e3"],
+  "run of 3 vs 2": ["%%%", "- g1", "%%", "- g2"],
+  "run of 3 vs 4": ["%%%", "- a", "%%%%", "- b"],
+  "run of 4 vs 3": ["%%%%", "- a", "%%%", "- b"],
+  "run of 4 alone": ["%%%%", "- g1"],
+  "run then %%": ["%%% x %%", "- a"],
+  "item comment after blank": ["- x", "", "  %%", "- y", "%%", "- z"],
+  "item comment, 3 spaces": ["- x", "", "   %%", "- y", "%%", "- z"],
+  "item comment closed after blank": ["- x", "- y", "  %%", "", "  %%", "- z"],
+  "item comment hides nested": ["- x", "", "  %%", "  - n", "- y"],
+  "item comment, blank then margin": ["- x", "", "  %%", "", "- y", "%%", "- z"],
+  "item comment then list name": ["- x", "", "  %%", "## H", "- y", "%%", "- z"],
+  "1 space is the file's": ["- x", "", " %%", "- y", "%%", "- z"],
+  "margin %% in item comment": ["- x", "  %%", "%%", "- y"],
+  "lazy text then margin %%": ["- x", "", "  %%", "text", "%%", "- y"],
+  "lazy <!-- in item comment": ["- x", "  %%", "<!--", "- y", "-->", "- z"],
+};
+
+test("Obsidian reads %% comments in a plain note as the board does", () => {
+  const base = "E2E Comment Case";
+  const files = Object.entries(COMMENT_CASES).map(([name, body], n) => {
+    const path = `${base} ${n}.md`;
+    createdPaths.add(path);
+    return { name, path, content: ["## Todo", ...body, ""].join("\n") };
+  });
+  for (const f of files) {
+    evalFn((p: string, c: string) => { void app.vault.adapter.write(p, c); }, f.path, f.content);
+  }
+  // Each note's list items, as Obsidian's metadata cache has them, once the
+  // cache has indexed the content just written.
+  const indexed = waitUntil(
+    () => evalFn((list: { path: string; content: string }[]) => list.map(({ path, content }) => {
+      const file = app.vault.getAbstractFileByPath(path) as TFile | null;
+      const cache = file && app.metadataCache.getFileCache(file);
+      if (!file || !cache?.sections || file.stat.size !== content.length) return null;
+      return (cache.listItems ?? []).map((li) => content.slice(li.position.start.offset, li.position.end.offset));
+    }), files),
+    (all) => all.every((items) => items !== null),
+    8000
+  );
+  const word = (s: string) => /[-*+]\s+(?:\[[^\]]\]\s+)?(\S+)/.exec(s)?.[1] ?? s;
+  const mismatches: string[] = [];
+  files.forEach((f, n) => {
+    const obsidian = indexed[n]!.map(word);
+    const board = parseBoard(f.content).lanes.flatMap((l) => l.items.map((i) => i.title.split(/\s/)[0]));
+    if (JSON.stringify(obsidian) !== JSON.stringify(board)) {
+      mismatches.push(`${f.name}: Obsidian ${JSON.stringify(obsidian)}, board ${JSON.stringify(board)}`);
+    }
+  });
+  assert.deepEqual(mismatches, [], `Obsidian and the parser disagree:\n  ${mismatches.join("\n  ")}`);
 });
 
 // ── Cleanup ─────────────────────────────────────────────
