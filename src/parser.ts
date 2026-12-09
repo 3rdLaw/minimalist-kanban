@@ -173,8 +173,12 @@ export function parseBoard(markdown: string): Board {
 
     // List item: "- text", "- [ ] text", "- [x] text", or any other
     // one-character task status ("- [-] text"), which Obsidian and the Tasks
-    // plugin treat as a custom status.
-    const match = structural ? trimmed.match(/^[-*]\s+(?:\[([^[\]])\]\s+)?(.+)/) : null;
+    // plugin treat as a custom status. Only the indent is stripped: the end
+    // of the line is card text, and two trailing spaces there are a Markdown
+    // hard break before the first continuation line.
+    const match = structural
+      ? line.trimStart().match(/^[-*]\s+(?:\[([^[\]])\]\s+)?(\S.*)/)
+      : null;
     if (match) {
       // Items before the first lane heading have no home — preserve as text
       if (!inArchive && !currentLane) {

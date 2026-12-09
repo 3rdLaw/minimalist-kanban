@@ -40,7 +40,7 @@ Text directly under heading.
 ## not a lane
 - not a card
 ```
-- [ ] card after fence
+- [ ] card after fence   
 - [ ] wide gap card
 - [ ]
 - [-] cancelled style

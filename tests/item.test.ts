@@ -372,6 +372,17 @@ describe("Item", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  test("does not dispatch edit when a title read with trailing spaces is unchanged", async () => {
+    const handler = vi.fn();
+    const { container } = renderItem({ title: "Test card  " }, {}, { onEdit: handler });
+
+    await fireEvent.click(container.querySelector(".kb-item-title")!);
+    const textarea = container.querySelector(".kb-item-edit")!;
+    await fireEvent.blur(textarea);
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   // ── Focus behavior on edit ────────────────────────────
 
   test("selects all text on desktop when entering edit mode", async () => {

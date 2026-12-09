@@ -215,7 +215,9 @@
     linkSuggest?.destroy();
     linkSuggest = null;
     const trimmed = editValue.trim();
-    if (trimmed && trimmed !== item.title) {
+    // Compare against the trimmed title: a card read from the file can end in
+    // spaces, and opening and closing its editor is not an edit.
+    if (trimmed && trimmed !== item.title.trim()) {
       onEdit({ itemId: item.id, title: trimmed });
     }
   }

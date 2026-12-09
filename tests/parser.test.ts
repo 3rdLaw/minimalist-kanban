@@ -549,6 +549,39 @@ describe("content preservation", () => {
     expect(serializeBoard(parseBoard(out))).toBe(out);
   });
 
+  test("a hard break (two trailing spaces) survives a save/reload cycle", () => {
+    // Two trailing spaces before a newline are a Markdown hard break, on the
+    // card's first line as much as on its continuation lines.
+    const board = parseBoard(doc("## Col", "- seed"));
+    const title = "first  \nsecond  \nthird";
+    board.lanes[0].items[0].title = title;
+    const out = serializeBoard(board);
+    expect(out).toContain("- [ ] first  \n  second  \n  third");
+    const reparsed = parseBoard(out);
+    expect(reparsed.lanes[0].items[0].title).toBe(title);
+    expect(serializeBoard(reparsed)).toBe(out);
+  });
+
+  test("the end of a card's first line is kept as written", () => {
+    const md = doc("## Col", "- [ ] first  ", "  second", "-   spaced\t", "* [x] done ");
+    const board = parseBoard(md);
+    expect(board.lanes[0].items.map((i) => i.title)).toEqual([
+      "first  \nsecond",
+      "spaced\t",
+      "done ",
+    ]);
+    expect(serializeBoard(board)).toBe(
+      doc("## Col", "- [ ] first  ", "  second", "- [ ] spaced\t", "- [x] done ")
+    );
+  });
+
+  test("a list marker followed by only whitespace is not a card", () => {
+    const md = doc("## Col", "-   ", "- [ ]   ", "- real");
+    const board = parseBoard(md);
+    expect(board.lanes[0].items.map((i) => i.title)).toEqual(["real"]);
+    expect(serializeBoard(board)).toBe(doc("## Col", "-   ", "- [ ]   ", "- [ ] real"));
+  });
+
   test("tab-indented continuation lines belong to the card", () => {
     const md = "---\nkanban-plugin: board\n---\n\n## Col\n- first\n\tmore\n";
     const board = parseBoard(md);
