@@ -26,10 +26,12 @@ interface Fence {
  * A fence is a run of at least three backticks or tildes. The closing fence
  * must use the same character, be at least as long as the opener, and carry
  * no info string — otherwise a `~~~` inside a ``` block would end it early
- * and expose the code as board structure.
+ * and expose the code as board structure. Nor is a backtick run a fence when
+ * another backtick follows it on the line (CommonMark): that is inline code,
+ * as in "```npm test``` before merging", and starts a paragraph.
  */
 function fenceRun(trimmed: string): { fence: Fence; info: string } | null {
-  const m = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+  const m = trimmed.match(/^(`{3,}(?!.*`)|~{3,})(.*)$/);
   if (!m) return null;
   return { fence: { char: m[1][0], len: m[1].length }, info: m[2] };
 }
@@ -121,7 +123,8 @@ interface ListItem {
 function startsBlock(line: string, trimmed: string): boolean {
   return (
     isStructural(line) &&
-    /^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>|`{3,}|~{3,}|%%)/.test(trimmed)
+    (fenceRun(trimmed) !== null ||
+      /^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>|%%)/.test(trimmed))
   );
 }
 

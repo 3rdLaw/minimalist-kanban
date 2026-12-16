@@ -304,6 +304,7 @@ const ALPHABET = [
   "```js",
   "~~~",
   "````",
+  "```inline``` code",
   "  ```",
   "    ```",
   "prose line",

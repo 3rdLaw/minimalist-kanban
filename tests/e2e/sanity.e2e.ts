@@ -3156,9 +3156,32 @@ const COMMENT_CASES: Record<string, string[]> = {
   "lazy <!-- in item comment": ["- x", "  %%", "<!--", "- y", "-->", "- z"],
 };
 
+/**
+ * Lines starting with three backticks or tildes, compared the same way: with
+ * another backtick later on the line it is inline code, not a fence.
+ */
+const FENCE_CASES: Record<string, string[]> = {
+  "inline code, then text": ["- a", "", "```npm test``` before merging", "", "- b"],
+  "inline code alone": ["- a", "", "```npm test```", "", "- b"],
+  "unbalanced backticks": ["- a", "", "```js ` x", "", "- b"],
+  "inline code in a fence": ["```", "```x``` y", "- a", "```", "- b"],
+  "fence with an info string": ["```js title", "- a", "```", "- b"],
+  "tilde fence, backticks in its info": ["~~~ `js`", "- a", "~~~", "- b"],
+  "inline code after a closer": ["%%", "- a", "x %%```y``` z", "- b"],
+  "inline code, lazy in an item comment": ["- x", "  %%", "```y``` z", "  - n", "- w"],
+};
+
 test("Obsidian reads %% comments in a plain note as the board does", () => {
-  const base = "E2E Comment Case";
-  const files = Object.entries(COMMENT_CASES).map(([name, body], n) => {
+  assertSameListItems("E2E Comment Case", COMMENT_CASES);
+});
+
+test("Obsidian reads fences and inline code in a plain note as the board does", () => {
+  assertSameListItems("E2E Fence Case", FENCE_CASES);
+});
+
+/** Fails unless Obsidian indexes in each case's note the list items the parser makes cards of. */
+function assertSameListItems(base: string, cases: Record<string, string[]>) {
+  const files = Object.entries(cases).map(([name, body], n) => {
     const path = `${base} ${n}.md`;
     createdPaths.add(path);
     return { name, path, content: ["## Todo", ...body, ""].join("\n") };
@@ -3188,7 +3211,7 @@ test("Obsidian reads %% comments in a plain note as the board does", () => {
     }
   });
   assert.deepEqual(mismatches, [], `Obsidian and the parser disagree:\n  ${mismatches.join("\n  ")}`);
-});
+}
 
 // ── Cleanup ─────────────────────────────────────────────
 

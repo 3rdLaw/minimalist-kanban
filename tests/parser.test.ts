@@ -433,6 +433,44 @@ describe("content preservation", () => {
     expect(reparsed.lanes[0].items).toHaveLength(1);
   });
 
+  describe("a line of inline code that starts with three backticks", () => {
+    const titles = (board: Board) => board.lanes.map((l) => [l.title, l.items.map((i) => i.title)]);
+    // CommonMark: a backtick fence's info string cannot contain a backtick,
+    // so this line is a paragraph and opens no code block.
+    const inline = "```npm test``` before merging";
+
+    test("hides none of the cards and lists after it, and saves unchanged", () => {
+      const md = doc("## Todo", "- [ ] one", "", inline, "", "- [ ] two", "", "## Done", "- [ ] three");
+      const board = parseBoard(md);
+      expect(titles(board)).toEqual([["Todo", ["one", "two"]], ["Done", ["three"]]]);
+      expect(serializeBoard(board)).toBe(md);
+    });
+
+    test("a list added after it is still there after a save", () => {
+      const board = parseBoard(doc("## Todo", inline));
+      board.lanes.push({ id: "new", title: "New List", items: [] });
+      expect(titles(parseBoard(serializeBoard(board)))).toEqual([["Todo", []], ["New List", []]]);
+    });
+
+    test("does not end a fence, and a tilde fence may have backticks in its info", () => {
+      const open = doc("## Todo", "```", inline, "- [ ] code", "```", "- [ ] live");
+      expect(titles(parseBoard(open))).toEqual([["Todo", ["live"]]]);
+      const tilde = doc("## Todo", "~~~ `js`", "- [ ] code", "~~~", "- [ ] live");
+      expect(titles(parseBoard(tilde))).toEqual([["Todo", ["live"]]]);
+    });
+
+    test("after a %% comment's closer it starts no fence", () => {
+      const md = doc("## Todo", "%%", "- [ ] a", `x %%${inline}`, "- [ ] b");
+      expect(titles(parseBoard(md))).toEqual([["Todo", ["b"]]]);
+    });
+
+    test("is lazy text of a list item, so it does not end the item's %% comment", () => {
+      // Still in the item's comment, the <!-- opens nothing: see ListItem.
+      const md = doc("## Todo", "- [ ] x", "  %%", inline, "<!--", "- [ ] y", "-->", "- [ ] z");
+      expect(titles(parseBoard(md))[0][1]).toEqual(["x\n%%", "y", "z"]);
+    });
+  });
+
   describe("multiline comments", () => {
     const titles = (board: Board) => board.lanes.map((l) => [l.title, l.items.map((i) => i.title)]);
 
