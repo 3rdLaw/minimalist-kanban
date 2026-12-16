@@ -73,8 +73,23 @@ export default class KanbanBoardPlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
   }
 
+  /**
+   * data.json changed on disk: Sync brought another device's settings. Without
+   * this they would go unseen until a restart, and the next change made here
+   * would write the old ones back over them. (Obsidian calls it from 1.5.7.)
+   */
+  async onExternalSettingsChange() {
+    await this.loadSettings();
+    this.pushSettings();
+  }
+
   async saveSettings() {
     await this.saveData(this.settings);
+    this.pushSettings();
+  }
+
+  /** Hands the current settings to every open board. */
+  private pushSettings() {
     this.app.workspace.getLeavesOfType(KANBAN_VIEW_TYPE).forEach((leaf) => {
       if (leaf.view instanceof KanbanView) {
         leaf.view.onSettingsChanged();

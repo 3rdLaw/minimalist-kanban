@@ -372,6 +372,32 @@ describe("saveSettings", () => {
   });
 });
 
+describe("onExternalSettingsChange", () => {
+  test("takes settings synced from another device, and the next save keeps them", async () => {
+    const { plugin, app } = await makePlugin();
+    let disk: Record<string, unknown> = { showArchive: false };
+    (plugin as any).loadData = vi.fn(async () => structuredClone(disk));
+    (plugin as any).saveData = vi.fn(async (data: object) => { disk = structuredClone(data) as typeof disk; });
+    await plugin.loadSettings();
+    const leaf = new WorkspaceLeaf();
+    const view = new KanbanView(leaf as any, plugin);
+    const spy = vi.spyOn(view, "onSettingsChanged");
+    leaf.view = view;
+    app.workspace.getLeavesOfType.mockReturnValue([leaf]);
+
+    disk = { ...disk, showArchive: true };
+    await plugin.onExternalSettingsChange();
+    expect(plugin.settings.showArchive).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+    // Reading what sync wrote must not write it back.
+    expect((plugin as any).saveData).not.toHaveBeenCalled();
+
+    plugin.settings.showCheckboxes = true;
+    await plugin.saveSettings();
+    expect(disk).toMatchObject({ showArchive: true, showCheckboxes: true });
+  });
+});
+
 describe("injectToggleButtons", () => {
   function markdownLeaf(app: ReturnType<typeof makeApp>, path: string) {
     const leaf = new WorkspaceLeaf();
