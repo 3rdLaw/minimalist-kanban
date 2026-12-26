@@ -369,6 +369,15 @@ second BrowserWindow in the same renderer: same `app`, a different
 through `app.setting.activeTab.containerEl`, never `document.querySelector`,
 and closes it with `app.setting.close()` in a `finally`.
 
+### 13. After a page reload, wait for Obsidian's startup snapshot to go
+
+From 1.15 Obsidian covers the app with a picture of the last session while it
+starts (`#startup-snapshot`), and swallows every key press until it removes it.
+The app underneath can already be ready: `layoutReady` is true and the board is
+drawn, and a synthetic Enter still comes back prevented. It failed 2 of 6 full
+runs. `waitForMobile()` waits for the snapshot to go; anything else that reloads
+the page and then types must too.
+
 ## Running code in the page: `evalFn`
 
 Prefer `evalFn` to `evaluate()` for new code:

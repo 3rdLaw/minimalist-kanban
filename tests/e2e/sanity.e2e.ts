@@ -1718,8 +1718,11 @@ function waitForMobile(on: boolean): void {
       mobile: document.body.classList.contains("is-mobile"),
       ready: app.workspace.layoutReady,
       plugin: !!(app as unknown as AppInternals).plugins.plugins[id],
+      // From 1.15 a picture of the last session covers the app while it starts,
+      // and Obsidian swallows every key press until it is gone.
+      covered: !!document.getElementById("startup-snapshot"),
     }), PLUGIN_ID),
-    (s) => s.mobile === on && s.ready && s.plugin,
+    (s) => s.mobile === on && s.ready && s.plugin && !s.covered,
     15000
   );
 }
