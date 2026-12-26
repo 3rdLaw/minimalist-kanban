@@ -58,7 +58,7 @@ mock in `tests/mocks/obsidian.ts` needs a matching declaration in
 ### E2E tests
 
 `npm run test:e2e` runs the suite in a **sandboxed, headless Obsidian** that it
-downloads, starts and stops itself: pinned to 1.12.7, on a copy of the test
+downloads, starts and stops itself: pinned to 1.15.1, on a copy of the test
 vault `tests/e2e/minimalist-kanban-vault/` in `/tmp`, with this checkout's
 build. It needs no display, no running Obsidian and no setup beyond `npm ci`
 (the first run of a version downloads ~330MB into

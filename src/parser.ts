@@ -42,6 +42,9 @@ function closesFence(open: Fence, run: { fence: Fence; info: string }): boolean 
   );
 }
 
+/** A line that opens a `%%` comment: see opensComment. */
+const OPENS_PERCENT_COMMENT = /^%%[^%]*$/;
+
 /**
  * A multiline comment hides everything up to its closing delimiter, headings
  * and list items included. Only a comment that starts a line (at the left
@@ -51,16 +54,17 @@ function closesFence(open: Fence, run: { fence: Fence; info: string }): boolean 
  * included, so `<!-->` is already closed), and the rest of that line stays
  * in the comment's block.
  *
- * `%%` follows what Obsidian's reading view and metadata cache do, measured
- * in Obsidian 1.12.7. (The editor's syntax highlighting disagrees: it pairs
- * every `%%` in the file, so after `- a %%` it greys out the lines up to the
- * next `%%`, where reading view shows them. The board follows reading view.)
+ * `%%` follows what Obsidian's metadata cache does (and reading view, where
+ * compared), measured in Obsidian 1.12.7, 1.15.1 and 1.16.2. (The editor's
+ * syntax highlighting disagrees: it pairs every `%%` in the file, so after
+ * `- a %%` it greys out the lines up to the next `%%`, where reading view
+ * shows them. The board follows reading view.)
  *
- * - The opening delimiter is the whole run of `%` starting the line, and the
- *   comment closes at the next occurrence of that run: `%%%` closes at
- *   `%%%`, not at `%%`, and a line of `%%%%` opens a comment.
- * - A line that also holds `%%` after that run is a paragraph with an inline
- *   comment, not a block (`%% note %%`, `%%% x %%`).
+ * - Only a line starting `%%` with no other `%` on it opens a comment, which
+ *   closes at the next `%%`. `%% note %%` is a paragraph with an inline
+ *   comment, and `%% 50% done`, `%%%` and `%%%%` are plain text. (Obsidian
+ *   1.12.7 still opened a comment at a run of three or more, closing at the
+ *   same run; by 1.15.1 it does not.)
  * - `%%` anywhere but the start of a line (in a card's text, after a word)
  *   opens nothing beyond its own paragraph, so a later lone `%%` opens a new
  *   comment rather than closing it.
@@ -71,9 +75,7 @@ function closesFence(open: Fence, run: { fence: Fence; info: string }): boolean 
  */
 function opensComment(trimmed: string): string | null {
   if (trimmed.startsWith("<!--")) return trimmed.includes("-->") ? null : "-->";
-  const run = /^%{2,}/.exec(trimmed)?.[0];
-  if (run) return trimmed.includes("%%", run.length) ? null : run;
-  return null;
+  return OPENS_PERCENT_COMMENT.test(trimmed) ? "%%" : null;
 }
 
 /** A list item as the board reads one: a card, with or without a task box. */
@@ -113,7 +115,7 @@ const ITEM_TEXT_COLUMN = 2;
  * what the next one reads.
  */
 interface ListItem {
-  /** The run of `%` that closes the comment open in the item, if any. */
+  /** The delimiter that closes the comment open in the item, if any. */
   comment: string | null;
   /** A blank line has been read since the item's last line. */
   blank: boolean;
@@ -124,7 +126,8 @@ function startsBlock(line: string, trimmed: string): boolean {
   return (
     isStructural(line) &&
     (fenceRun(trimmed) !== null ||
-      /^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>|%%)/.test(trimmed))
+      OPENS_PERCENT_COMMENT.test(trimmed) ||
+      /^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>)/.test(trimmed))
   );
 }
 

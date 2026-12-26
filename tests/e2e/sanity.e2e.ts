@@ -50,10 +50,12 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 /**
  * The Obsidian version a sandbox run uses unless E2E_OBSIDIAN_VERSION says
- * otherwise. Pinned so a run is reproducible; 1.12.7 is also the first
- * version whose installer ships the `obsidian-cli` the sandbox talks to.
+ * otherwise. Pinned so a run is reproducible; raise it now and then, or a
+ * change in Obsidian goes unnoticed here (it was 1.12.7 until 1.15.1's reading
+ * of `%%%` had been out for some time). The oldest that needs no Xvfb is
+ * 1.12.7, the first whose installer ships the `obsidian-cli`.
  */
-const SANDBOX_OBSIDIAN_VERSION = "1.12.7";
+const SANDBOX_OBSIDIAN_VERSION = "1.15.1";
 
 /**
  * "sandbox" or "live" when E2E_TARGET is unset. Sandbox: it tests THIS
@@ -3139,10 +3141,12 @@ const COMMENT_CASES: Record<string, string[]> = {
   "one-line in a card": ["- d0 %% x %% y %%", "- d1", "%%", "- d2"],
   "unclosed": ["- e1", "%%", "- e2", "", "## Next", "- e3"],
   "unclosed inline": ["- e1 %%", "- e2", "", "## Next", "- e3"],
-  "run of 3 vs 2": ["%%%", "- g1", "%%", "- g2"],
-  "run of 3 vs 4": ["%%%", "- a", "%%%%", "- b"],
-  "run of 4 vs 3": ["%%%%", "- a", "%%%", "- b"],
-  "run of 4 alone": ["%%%%", "- g1"],
+  "percent on the opener's line": ["%% 50% done", "- a", "%%", "- b"],
+  "percent ends the opener's line": ["%% done 50%", "- a", "%%", "- b"],
+  "percent inside": ["%%", "- a", "50% x", "- b", "%%", "- c"],
+  "percent in an item's %%": ["- x", "", "  %% 5% a", "  - n", "- y"],
+  "percent after a closer's %%": ["%%", "- a", "%% %% 5%", "- b", "%%", "- c"],
+  "closed by a run of 3": ["%%", "- a", "x %%% y", "- b", "%%", "- c"],
   "run then %%": ["%%% x %%", "- a"],
   "item comment after blank": ["- x", "", "  %%", "- y", "%%", "- z"],
   "item comment, 3 spaces": ["- x", "", "   %%", "- y", "%%", "- z"],
@@ -3154,6 +3158,20 @@ const COMMENT_CASES: Record<string, string[]> = {
   "margin %% in item comment": ["- x", "  %%", "%%", "- y"],
   "lazy text then margin %%": ["- x", "", "  %%", "text", "%%", "- y"],
   "lazy <!-- in item comment": ["- x", "  %%", "<!--", "- y", "-->", "- z"],
+};
+
+/**
+ * A run of three or more opened a comment in 1.12.7 and does not in 1.15.1;
+ * the parser follows the newer, so these are compared from there on.
+ */
+const COMMENT_RUN_CASES: Record<string, string[]> = {
+  "run of 3 vs 2": ["%%%", "- g1", "%%", "- g2"],
+  "run of 3 vs 4": ["%%%", "- a", "%%%%", "- b"],
+  "run of 4 vs 3": ["%%%%", "- a", "%%%", "- b"],
+  "run of 4 alone": ["%%%%", "- g1"],
+  "run of 3, then a comment": ["%%% x", "- a", "%%", "- b", "%%", "- c"],
+  "run of 3 in an item": ["- x", "", "  %%%", "  - n", "- y"],
+  "closed by a run of 5": ["%%", "- a", "%%%%%", "- b", "%%", "- c"],
 };
 
 /**
@@ -3172,7 +3190,11 @@ const FENCE_CASES: Record<string, string[]> = {
 };
 
 test("Obsidian reads %% comments in a plain note as the board does", () => {
-  assertSameListItems("E2E Comment Case", COMMENT_CASES);
+  const version = evalFn(() => /obsidian\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? "");
+  const [major, minor] = version.split(".").map(Number);
+  assert.ok(major >= 1, `no Obsidian version in the user agent: "${version}"`);
+  const runs = major > 1 || minor >= 15 ? COMMENT_RUN_CASES : {};
+  assertSameListItems("E2E Comment Case", { ...COMMENT_CASES, ...runs });
 });
 
 test("Obsidian reads fences and inline code in a plain note as the board does", () => {

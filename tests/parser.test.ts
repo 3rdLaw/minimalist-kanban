@@ -640,18 +640,25 @@ describe("content preservation", () => {
       ]);
     });
 
-    test("the %% delimiter is the whole run of % that opens the comment", () => {
+    test("only a line starting %% with no other % on it opens a comment, closed by the next %%", () => {
       const cases: [string[], string[]][] = [
-        [["%%%", "- [ ] a", "%%", "- [ ] b"], []],
-        [["%%%", "- [ ] a", "%%%", "- [ ] b"], ["b"]],
-        [["%%%", "- [ ] a", "%%%%", "- [ ] b"], ["b"]],
-        [["%%%%", "- [ ] a", "%%%", "- [ ] b"], []],
-        [["%%%%", "- [ ] a", "%%%%", "- [ ] b"], ["b"]],
-        [["%%%%", "- [ ] a", "%%", "- [ ] b", "%%", "- [ ] c"], []],
-        [["%%%%%", "- [ ] a"], []],
-        [["text", "%%%%", "- [ ] a"], []],
+        // A run of three or more is text (since some Obsidian after 1.12.7).
+        [["%%%", "- [ ] a", "%%", "- [ ] b"], ["a"]],
+        [["%%%", "- [ ] a", "%%%%", "- [ ] b"], ["a", "b"]],
+        [["%%%%", "- [ ] a", "%%", "- [ ] b", "%%", "- [ ] c"], ["a", "c"]],
+        [["%%%%%", "- [ ] a"], ["a"]],
+        [["%%% x", "- [ ] a"], ["a"]],
+        // So is a line with a percentage in it, in every Obsidian measured.
+        [["%% 50% done", "- [ ] a", "%%", "- [ ] b"], ["a"]],
+        [["%% done 50%", "- [ ] a"], ["a"]],
         [["%% x %%%", "- [ ] a"], ["a"]],
-        [["%%% x %%%", "- [ ] a"], ["a"]],
+        // A longer run still closes, and what is left of it may open another.
+        [["%%", "- [ ] a", "%%%", "- [ ] b"], ["b"]],
+        [["%%", "- [ ] a", "x %%% y", "- [ ] b"], ["b"]],
+        [["%%", "- [ ] a", "%%%%", "- [ ] b"], []],
+        [["%%", "- [ ] a", "%%%%%", "- [ ] b"], ["b"]],
+        [["%%", "- [ ] a", "%% %% 5%", "- [ ] b"], ["b"]],
+        [["%%", "- [ ] a", "50% x", "- [ ] b", "%%", "- [ ] c"], ["c"]],
         [["%%x", "- [ ] a", "%%", "- [ ] b"], ["b"]],
       ];
       for (const [body, live] of cases) {

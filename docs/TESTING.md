@@ -26,8 +26,8 @@ which one it is driving before the first test.
 A throwaway Obsidian the suite starts and stops itself
 (`tests/e2e/obsidian-target.ts`):
 
-- **Version**: pinned to **1.12.7** by `SANDBOX_OBSIDIAN_VERSION` in
-  `sanity.e2e.ts`; override with `E2E_OBSIDIAN_VERSION=1.15.1` (or `latest`).
+- **Version**: pinned to **1.15.1** by `SANDBOX_OBSIDIAN_VERSION` in
+  `sanity.e2e.ts`; override with `E2E_OBSIDIAN_VERSION=1.16.2` (or `latest`).
   The installer defaults to the same version (`E2E_OBSIDIAN_INSTALLER`
   overrides; if that one does not exist, the newest compatible one is used).
 - **Download and cache**: the `obsidian-launcher` dev dependency fetches the
