@@ -50,7 +50,7 @@ On Android, a long press on Obsidian's home screen icon has **Add card** too. Ob
 
 ## Text that is not a card
 
-Text right under a card is part of the card, as it is in any Markdown list, and is indented to match when the board is next saved. Anything else a board file holds, such as a comment, a `###` heading or a table, is listed under its list as **Other text**, or before the lists as **Text above the lists**. It is read-only there: each entry has a button to remove it, with Undo, and you can edit it in the Markdown view. Its place in the file does not change. An `%%` or `<!-- -->` comment inside a card shows when you edit the card.
+Text right under a card is part of the card, as it is in any Markdown list, and is indented to match when the board is next saved. So is everything indented under it, blank lines or not: a nested list, code, a further paragraph. Anything else a board file holds, such as a comment, a `###` heading or a table, is listed under its list as **Other text**, or before the lists as **Text above the lists**. It is read-only there: each entry has a button to remove it, with Undo, and you can edit it in the Markdown view. Its place in the file does not change. An `%%` or `<!-- -->` comment inside a card shows when you edit the card.
 
 ## Features
 
@@ -76,6 +76,7 @@ Minimalist Kanban reads the same `kanban-plugin: board` frontmatter and Markdown
 3. Open your existing board files — they should render automatically
 
 A few things to note:
+- Its archive (`***`, then `## Archive`) is read as the archive, and keeps the `***`. In both plugins the archive runs to the end of the file: a list written after it in the Markdown is archived with it, so add new lists above it.
 - Old plugin metadata blocks (`%% kanban:settings %%`) are preserved in the file but ignored.
 - Date and time metadata on cards (`@{…}`) isn't supported. It stays in the card's text and shows as written. Lane markers such as `**Complete**` stay in the file but have no effect.
 - Other text in the file is shown under its list; see "Text that is not a card".

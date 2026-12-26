@@ -709,37 +709,37 @@ describe("content preservation", () => {
       // Indented to the card's text after a blank line, the comment is the
       // card's: the next card ends it, and the lone %% after that opens one.
       const cases: [string[], string[]][] = [
-        [["- [ ] x", "", "  %%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
-        [["- [ ] x", "", "   %%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
-        [["- [ ] x", "", "  %%%", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
-        [["- [ ] x", "", "  %%", "", "- [ ] y", "%%", "- [ ] z"], ["x", "y"]],
+        [["- [ ] x", "", "  %%", "- [ ] y", "%%", "- [ ] z"], ["x\n\n%%", "y"]],
+        [["- [ ] x", "", "   %%", "- [ ] y", "%%", "- [ ] z"], ["x\n\n %%", "y"]],
+        [["- [ ] x", "", "  %%%", "- [ ] y", "%%", "- [ ] z"], ["x\n\n%%%", "y"]],
+        [["- [ ] x", "", "  %%", "", "- [ ] y", "%%", "- [ ] z"], ["x\n\n%%", "y"]],
         // Closed after a blank line, inside the card.
-        [["- [ ] x", "- [ ] y", "  %%", "", "  %%", "- [ ] z"], ["x", "y\n%%", "z"]],
-        // What the comment hides is not a card.
-        [["- [ ] x", "", "  %%", "  - [ ] n", "- [ ] y"], ["x", "y"]],
-        [["- [ ] x", "", "  %%", "", "  more", "- [ ] y"], ["x", "y"]],
+        [["- [ ] x", "- [ ] y", "  %%", "", "  %%", "- [ ] z"], ["x", "y\n%%\n\n%%", "z"]],
+        // What the comment hides is the card's too.
+        [["- [ ] x", "", "  %%", "  - [ ] n", "- [ ] y"], ["x\n\n%%\n- [ ] n", "y"]],
+        [["- [ ] x", "", "  %%", "", "  more", "- [ ] y"], ["x\n\n%%\n\nmore", "y"]],
         // Less indented than the card's text, it is the file's comment.
         [["- [ ] x", "", " %%", "- [ ] y", "%%", "- [ ] z"], ["x", "z"]],
         [["- [ ] x", " %%", "- [ ] y", "%%", "- [ ] z"], ["x", "z"]],
         // A %% at the margin is a new comment of the file's, even while the
         // card's own is open; so is one after an unindented line.
         [["- [ ] x", "  %%", "%%", "- [ ] y"], ["x\n%%"]],
-        [["- [ ] x", "", "  %%", "text", "%%", "- [ ] y"], ["x"]],
+        [["- [ ] x", "", "  %%", "text", "%%", "- [ ] y"], ["x\n\n%%\ntext"]],
         // An unindented <!-- straight after the card's text is lazy text in
         // the card's comment, not an HTML comment.
         [["- [ ] x", "  %%", "<!--", "- [ ] y", "-->", "- [ ] z"], ["x\n%%", "y", "z"]],
-        // An HTML comment is not scoped to the card: it runs to its -->.
-        [["- [ ] x", "", "  <!--", "- [ ] y", "-->", "- [ ] z"], ["x", "z"]],
+        // An HTML comment in the card ends with it as well.
+        [["- [ ] x", "", "  <!--", "- [ ] y", "-->", "- [ ] z"], ["x\n\n<!--", "y", "z"]],
       ];
       for (const [body, live] of cases) {
         const md = doc("## Todo", ...body);
         const label = body.join(" / ");
         expect(titles(parseBoard(md))[0], label).toEqual(["Todo", live]);
-        expect(saved(md), label).toBe(md);
+        // A save indents the card's lines, the blank ones too.
+        expect(saved(md).replace(/^ +$/gm, "").replace(/^ +/gm, ""), label).toBe(md.replace(/^ +/gm, ""));
       }
-      // With text of the card's own around it, which a save indents.
       const para = doc("## Todo", "- [ ] x", "", "  para", "", "  %%", "- [ ] y", "%%", "- [ ] z");
-      expect(titles(parseBoard(para))[0][1]).toEqual(["x\n\npara", "y"]);
+      expect(titles(parseBoard(para))[0][1]).toEqual(["x\n\npara\n\n%%", "y"]);
       saved(para);
       const lazy = doc("## Todo", "- [ ] x", "  %%", "text", "%%", "- [ ] y");
       expect(titles(parseBoard(lazy))[0][1]).toEqual(["x\n%%\ntext"]);
@@ -747,19 +747,19 @@ describe("content preservation", () => {
       // A list name ends the card, and its comment.
       const lane = doc("## Todo", "- [ ] x", "", "  %%", "## H", "- [ ] y", "%%", "- [ ] z");
       expect(titles(parseBoard(lane))).toEqual([
-        ["Todo", ["x"]],
+        ["Todo", ["x\n\n%%"]],
         ["H", ["y"]],
       ]);
       saved(lane);
     });
 
-    test("a card's comment scope starts at column 2 whatever its marker, so a save is a fixed point", () => {
-      // Obsidian puts "-   x"'s text at column 4, so there "  %%" is the
-      // file's comment (hiding y, showing z) until the first save writes the
-      // card as "- [ ] x"; after it, Obsidian reads the file as the board does.
+    test("the comment of a card with a wide marker is what it was after a save", () => {
+      // "-   x" has its text at column 4, so "  %%" is the file's comment. A
+      // save writes the card as "- [ ] x", and the comment without the spaces
+      // that would then make it the card's.
       const md = doc("## Todo", "-   x", "", "  %%", "- y", "%%", "- z");
-      expect(titles(parseBoard(md))).toEqual([["Todo", ["x", "y"]]]);
-      saved(md);
+      expect(titles(parseBoard(md))).toEqual([["Todo", ["x", "z"]]]);
+      expect(saved(md)).toBe(doc("## Todo", "- [ ] x", "", "%%", "- y", "%%", "- [ ] z"));
     });
   });
 
@@ -1128,7 +1128,7 @@ describe("blank lines at the end of a list", () => {
 
   test("an archive section with nothing but blank lines is kept", () => {
     const md = doc("## A", "- [ ] one", "", "---", "", "## Archive", "");
-    expect(serializeBoard(parseBoard(md))).toBe(doc("## A", "- [ ] one", "", "---", "", "## Archive"));
+    expect(serializeBoard(parseBoard(md))).toBe(md);
   });
 
   test("a card added to a list goes right after its last card", () => {
@@ -1184,18 +1184,26 @@ describe("blank lines at the end of a list", () => {
   });
 
   test("the last list in the file", () => {
-    for (const md of [doc("## A", "- [ ] one"), doc("## A", "- [ ] one", "")]) {
+    for (const end of [[], [""], ["", "", ""]]) {
+      const md = doc("## A", "- [ ] one", ...end);
       const board = parseBoard(md);
+      expect(serializeBoard(board)).toBe(md);
       board.lanes[0].items.push(card("new"));
-      expect(serializeBoard(board)).toBe(doc("## A", "- [ ] one", "- [ ] new"));
+      expect(serializeBoard(board)).toBe(doc("## A", "- [ ] one", "- [ ] new", ...end));
     }
+  });
+
+  test("the blank lines at the end of the file stay there when the last list is moved", () => {
+    const board = parseBoard(doc("## A", "- [ ] one", "", "## B", "- [ ] two", "", ""));
+    board.lanes.reverse();
+    expect(serializeBoard(board)).toBe(doc("## B", "- [ ] two", "", "## A", "- [ ] one", "", ""));
   });
 
   test("a card archived goes right after the last archived card", () => {
     const board = parseBoard(doc("## A", "- [ ] one", "", "---", "", "## Archive", "- [x] old", "", ""));
     board.archive.push(board.lanes[0].items.pop()!);
     expect(serializeBoard(board)).toBe(
-      doc("## A", "", "---", "", "## Archive", "- [x] old", "- [ ] one", "")
+      doc("## A", "", "---", "", "## Archive", "- [x] old", "- [ ] one", "", "")
     );
   });
 });
@@ -1257,26 +1265,32 @@ describe("text under a card that is not indented as the board writes it", () => 
 
   test("text indented under a card after blank lines is its text", () => {
     const { cards, other } = read("- [ ] a", "", "", "  more", "  still", "", "\t- sub", "", "after");
-    expect(cards).toEqual(["a\n\n\nmore\nstill\n\n- sub"]);
+    expect(cards).toEqual(["a\n\n\nmore\nstill\n\n  - sub"]);
     expect(other).toEqual(["", "after"]);
   });
 
-  test("but a comment there is not, nor code that would stop being code", () => {
-    expect(read("- [ ] a", "", "  %%", "  x", "  %%").cards).toEqual(["a"]);
-    expect(read("- [ ] a", "", "  <!-- x -->").cards).toEqual(["a"]);
-    expect(read("- [ ] a", "", "\t\tcode").other).toEqual(["", "\t\tcode"]);
-    // Six spaces are enough to stay code under the card.
+  test("so is whatever is indented under it: a comment, code, a heading, a list", () => {
+    expect(read("- [ ] a", "", "  %%", "  x", "  %%").cards).toEqual(["a\n\n%%\nx\n%%"]);
+    expect(read("- [ ] a", "", "  ```", "  x", "- [ ] b").cards).toEqual(["a\n\n```\nx", "b"]);
+    expect(read("- buy", "", "  - milk", "", "  - eggs", "- z").cards).toEqual(["buy\n\n- milk\n\n- eggs", "z"]);
+    expect(read("- a", "", "  ## sub", "", "  more", "- z").cards).toEqual(["a\n\n## sub\n\nmore", "z"]);
+    expect(read("- a", "", "  ---", "- z").cards).toEqual(["a\n\n---", "z"]);
+    // Code stays code: six columns, or two tabs, which are eight.
     expect(read("- [ ] a", "", "      code").once).toContain("\n      code\n");
+    expect(read("- [ ] a", "", "\t\tcode").once).toContain("\n        code\n");
   });
 
-  test("a card, a list or the archive indented by two spaces after a blank line is still one", () => {
-    const board = parseBoard(
-      doc("## Todo", "- [ ] a", "", "  - [ ] b", "", "  ## Next", "- [ ] c", "", "  ---", "", "## Archive", "- [x] d")
-    );
-    expect(board.lanes.map((l) => [l.title, l.items.map((i) => i.title)])).toEqual([
-      ["Todo", ["a", "b"]],
-      ["Next", ["c"]],
-    ]);
+  test("items indented by a tab and by spaces keep their levels", () => {
+    expect(read("- x", "\t- y", "\t\t- z").cards).toEqual(["x\n- y\n    - z"]);
+    expect(read("- x", "\t- y", "    - z").cards).toEqual(["x\n  - y\n  - z"]);
+  });
+
+  test("a card's text starts where its own marker puts it", () => {
+    expect(read("  - one", "  - two", "   - three").cards).toEqual(["one", "two", "three"]);
+    expect(read("-   a", "  - b", "    - c").cards).toEqual(["a", "b\n- c"]);
+    expect(read("-   a", "", "  para").other).toEqual(["", "  para"]);
+    const board = parseBoard(doc("## Todo", "  - a", "  ## Next", "  - b", "", " ---", "", " ## Archive", "- [x] d"));
+    expect(board.lanes.map((l) => [l.title, l.items.map((i) => i.title)])).toEqual([["Todo", ["a"]], ["Next", ["b"]]]);
     expect(board.archive.map((i) => i.title)).toEqual(["d"]);
   });
 
@@ -1295,5 +1309,85 @@ describe("text under a card that is not indented as the board writes it", () => 
   test("archived cards are read the same way", () => {
     const board = parseBoard(doc("## Todo", "", "---", "", "## Archive", "- [x] a", "more", "", "  again"));
     expect(board.archive.map((i) => i.title)).toEqual(["a\nmore\n\nagain"]);
+  });
+});
+
+describe("blocks whose lines are not cards or lists", () => {
+  const cards = (...body: string[]) => {
+    const md = doc("## Todo", ...body);
+    const board = parseBoard(md);
+    const saved = serializeBoard(board);
+    expect(saved.replaceAll("- [ ] ", "- ")).toBe(md.replaceAll("- [ ] ", "- "));
+    expect(board.lanes).toHaveLength(1);
+    return board.lanes[0].items.map((i) => i.title);
+  };
+
+  const titlesOf = (...body: string[]) => parseBoard(doc("## Todo", ...body)).lanes[0].items.map((i) => i.title);
+
+  test("math, from a line starting $$ to one ending in it", () => {
+    expect(cards("$$", "x = a", "- b", "+ c", "$$", "- d")).toEqual(["d"]);
+    expect(cards("text", "$$ x", "", "## b", "y $$ ", "- d")).toEqual(["d"]);
+    expect(cards("$$", "$$ - b", "- c")).toEqual([]);
+    expect(cards("$$ x $$", "- b", "", "$$ 5 $ x", "- c")).toEqual(["b", "c"]);
+  });
+
+  test("HTML, to its closing tag or to an empty line", () => {
+    expect(cards("<pre>", "## a", "", "- b", "</pre>", "- c")).toEqual(["c"]);
+    expect(cards("<ul>", "- a", "</ul>", "- b", "", "- c")).toEqual(["c"]);
+    expect(cards("text", "<div>", "- a", "  ", "- b", "", "- c")).toEqual(["c"]);
+    expect(cards("<br>", "- a", "", "text", "<br>", "- b")).toEqual(["b"]);
+    expect(cards("<b>x</b>", "- a", "", "<https://x.y>", "- b")).toEqual(["a", "b"]);
+  });
+
+  test("a numbered item, with what is indented under it", () => {
+    expect(cards("1. one", "   - sub", "2. two", "", "   ## sub", "- c")).toEqual(["c"]);
+    expect(titlesOf("10. one", "   - a")).toEqual(["a"]);
+  });
+
+  test("rules made of list markers", () => {
+    expect(cards("* * *", "- a", "- - -", "- b")).toEqual(["a", "b"]);
+  });
+});
+
+describe("line endings and white space", () => {
+  test("a line or paragraph separator is text", () => {
+    const md = doc("## Todo", "- [ ] one\u2028two\u2029three", "- [ ] b");
+    const board = parseBoard(md);
+    expect(board.lanes[0].items[0].title).toBe("one\u2028two\u2029three");
+    expect(serializeBoard(board)).toBe(md);
+  });
+
+  test("a carriage return alone ends a line, as in Obsidian", () => {
+    const board = parseBoard(doc("## Todo", "- one\r- two"));
+    expect(board.lanes[0].items.map((i) => i.title)).toEqual(["one", "two"]);
+    board.lanes[0].items[0].title = "a\rb";
+    expect(serializeBoard(board)).toBe(doc("## Todo", "- [ ] a", "  b", "- [ ] two"));
+  });
+
+  test("a no-break space is not an indentation, nor the space after a marker", () => {
+    const board = parseBoard(doc("## Todo", "\u00a0- a", "", "-\u00a0b"));
+    expect(board.lanes[0].items).toEqual([]);
+  });
+
+  test("a byte order mark does not hide the frontmatter", () => {
+    expect(serializeBoard(parseBoard("\uFEFF" + doc("## A")))).toBe(doc("## A"));
+  });
+
+  test("a tab may follow the ## of a list", () => {
+    const board = parseBoard(doc("##\tA", "- [ ] a", "", "---", "", "##\tArchive", "- [x] b"));
+    expect(serializeBoard(board)).toBe(doc("## A", "- [ ] a", "", "---", "", "## Archive", "- [x] b"));
+  });
+});
+
+describe("a board of the older Kanban plugin", () => {
+  const md = doc("## A", "", "- [ ] a", "", "", "***", "", "## Archive", "", "- [x] old", "", "", "%% kanban:settings", "```", '{"kanban-plugin":"board"}', "```", "%%");
+
+  test("its archive is the archive, and keeps its rule", () => {
+    const board = parseBoard(md);
+    expect(board.lanes.map((l) => l.title)).toEqual(["A"]);
+    expect(board.archive.map((i) => i.title)).toEqual(["old"]);
+    expect(serializeBoard(board)).toBe(md);
+    board.archive.push(board.lanes[0].items.pop()!);
+    expect(serializeBoard(board).match(/## Archive/g)).toHaveLength(1);
   });
 });

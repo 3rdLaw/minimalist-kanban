@@ -42,10 +42,14 @@ export interface Board {
   frontmatter?: string[];
   /** Unrecognized lines between the frontmatter and the first lane heading. */
   preamble?: string[];
+  /** The rule above the archive's heading as written: `---`, or `***`. */
+  archiveRule?: string;
   /** Unrecognized markdown in the archive section, preserved in document order. */
   archiveExtra?: ExtraBlock[];
   /** The blank lines that end the archive section; see `Lane.trailing`. */
   archiveTrailing?: string[];
+  /** The blank lines at the end of the file, when it ends with a list. */
+  end?: string[];
 }
 
 let counter = 0;

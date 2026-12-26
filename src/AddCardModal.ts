@@ -114,8 +114,7 @@ export class AddCardModal extends Modal {
   }
 
   private async submit() {
-    const text = this.textEl.value.trim();
-    if (!text) {
+    if (!this.textEl.value.trim()) {
       this.focusText();
       return;
     }
@@ -128,12 +127,18 @@ export class AddCardModal extends Modal {
         this.chooseList();
         return;
       }
-      await this.plugin.addCard(this.target, text);
+      // As it is now: more may have been typed while the lists were read.
+      // From here on it is being written, and anything typed would be lost.
+      const text = this.textEl.value;
+      if (!text.trim()) return;
+      this.textEl.readOnly = true;
+      await this.plugin.addCard(this.target, text.trim());
       this.textEl.value = "";
       this.linkSuggest.close();
-      this.close();
-      // Also if the dialog was closed meanwhile, which kept the text.
-      this.plugin.addCardDraft = "";
+      // Closed meanwhile, the dialog kept the text as the draft. By now that
+      // may be another card's.
+      if (this.plugin.addCardDraft === text) this.plugin.addCardDraft = "";
+      if (this.modalEl.isConnected) this.close();
     } catch (err) {
       // The text stays, here or as the draft if the dialog is gone already.
       if (err instanceof ListGoneError) {
@@ -146,6 +151,7 @@ export class AddCardModal extends Modal {
           : `The card was not saved: ${err instanceof Error ? err.message : String(err)}`
       );
     } finally {
+      this.textEl.readOnly = false;
       this.saving = false;
     }
   }

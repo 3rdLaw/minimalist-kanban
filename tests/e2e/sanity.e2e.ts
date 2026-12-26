@@ -1520,6 +1520,13 @@ function setupLayoutBoard(): void {
     void app.vault.modify(f, c);
   }, LAYOUT_PATH, LAYOUT_CONTENT);
   waitFor(`read path="${LAYOUT_PATH}"`, (c) => c.includes("## Blocks"), 5000);
+  // Obsidian may still have the empty note indexed, which is not a board and
+  // would open as Markdown.
+  waitUntil(
+    () => evalFn((p: string) => app.metadataCache.getCache(p)?.frontmatter?.["kanban-plugin"] === "board", LAYOUT_PATH),
+    (indexed) => indexed,
+    5000
+  );
   showInHostLeaf(LAYOUT_PATH);
   waitForDom(".kb-lane", "3", 8000);
 }
@@ -2981,17 +2988,18 @@ test("archive card: archive, undo, re-archive, then restore", () => {
       (out) => out.includes("gamma"),
       3000
     );
-    // Wait for the plugin's OWN serialization, not for text the setup content
-    // already had. serializeItem() normalises every card to "- [ ] title", so
-    // that form appears only after a plugin save — whereas plain "gamma" is in
-    // ACTIONS_CONTENT from the start, and this predicate used to pass against
-    // the un-archived file without ever waiting for the undo to land.
+    // Until the save has run: the file held "gamma" all along. Undone before
+    // it, there is no change to write, and the file keeps its own form.
+    waitUntil(() => evalFn((path: string) => {
+      const views: { file?: TFile; hasUnsavedChange?: boolean }[] = [];
+      app.workspace.iterateAllLeaves((leaf) => void views.push(leaf.view as unknown as (typeof views)[number]));
+      return views.some((v) => v.file?.path === path && v.hasUnsavedChange === false);
+    }, ACTIONS_PATH), (done) => done, 8000);
     let saved = waitFor(
       `read path="${ACTIONS_PATH}"`,
-      (c) => /## Two\n- \[ \] gamma/.test(c) && !c.includes("## Archive"),
+      (c) => /## Two\n- (?:\[ \] )?gamma/.test(c) && !c.includes("## Archive"),
       8000
     );
-    assert.ok(/## Two\n- \[ \] gamma/.test(saved), `gamma not restored to its lane:\n${saved}`);
 
     // Archive again, this time letting it stand
     openCardMenu("gamma");
@@ -3152,6 +3160,32 @@ test("external change: a cancelled touch on a card does not force a remount once
   assert.deepEqual(draftState(), { probe: true, value: "half-typed", drafts: 0 });
 });
 
+// The plugin's setViewData() replaces the board with what it is given, and
+// relies on Obsidian to have merged an unsaved change into that first.
+test("external change: a card added but not yet saved is merged with it, and both are written", () => {
+  const original = ACTIONS_CONTENT.replaceAll("\\n", "\n");
+  for (const [from, to] of [["- gamma", "- gamma\n- remote"], ["- beta", "- beta\n- remote"], ["## Two", "## New\n- remote\n\n## Two"]]) {
+    setupActionsBoard();
+    typeInto(".kb-add-item-input", "local addition");
+    // In one call: were the board to save in between, there would be nothing to merge.
+    const unsaved = evalFn((path: string, changed: string) => {
+      document.querySelector(".kb-add-item-input")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+      );
+      const views: { file?: TFile; hasUnsavedChange?: boolean }[] = [];
+      app.workspace.iterateAllLeaves((leaf) => void views.push(leaf.view as unknown as (typeof views)[number]));
+      const waiting = views.some((v) => v.file?.path === path && v.hasUnsavedChange === true);
+      void app.vault.modify(app.vault.getAbstractFileByPath(path) as TFile, changed);
+      return waiting;
+    }, ACTIONS_PATH, original.replace(from, to));
+    assert.ok(unsaved, "Setup: the added card should still be waiting to be saved");
+    const both = (text: string) => text.includes("local addition") && text.includes("remote");
+    waitFor('dev:dom selector=".kb-item-title" text all', both, 5000);
+    waitFor(`read path="${ACTIONS_PATH}"`, both, 5000);
+    assert.equal(evalFn(() => document.querySelectorAll(".kb-draft-notice").length), 0, "A notice was shown although nothing was lost");
+  }
+});
+
 // Removing a focused textarea blurs it in Chromium, and blur commits an
 // inline card edit. That commit must not put the replaced board back.
 test("external change: an inline card edit cut off by a remount cannot revert the remote change", () => {
@@ -3231,7 +3265,7 @@ test("external change: a lane rename remounts and hands back the half-typed card
 // ── Obsidian's %% comments ──────────────────────────────
 
 /**
- * The parser's `%%` rules (opensComment and ListItem in src/parser.ts) were
+ * The parser's `%%` rules (OPENS_PERCENT_COMMENT in src/blocks.ts) were
  * measured against Obsidian's reading view. Its metadata cache agrees with
  * reading view on every `%%` case measured, so this compares the list items
  * Obsidian indexes in plain notes against the cards the parser reads from
@@ -3305,6 +3339,61 @@ const FENCE_CASES: Record<string, string[]> = {
   "inline code, lazy in an item comment": ["- x", "  %%", "```y``` z", "  - n", "- w"],
 };
 
+/**
+ * Where the other blocks begin and end, and what is inside an item: the
+ * measurements src/blocks.ts was written from. Left out is what the board
+ * reads otherwise on purpose: `<!--` straight under an item, which hides
+ * nothing in Obsidian, and an item with nothing on its first line.
+ */
+const BLOCK_CASES: Record<string, string[]> = {
+  "math": ["- a", "", "$$", "x = a", "- b", "+ c", "$$", "- d"],
+  "math after text": ["text", "$$", "- b", "$$", "- c"],
+  "math under an item": ["- a", "$$", "x", "- b", "$$", "- d"],
+  "math in an item": ["- a", "", "  $$", "  x", "- b", "  $$", "- c"],
+  "math on one line": ["$$ x $$", "- b"],
+  "math closed after text": ["$$", "- b", "y $$ ", "- d"],
+  "math not closed before text": ["$$", "x", "$$ - b", "- c"],
+  "math with a list name": ["$$", "", "## h", "$$", "- d"],
+  "math after a closer": ["%%", "x %% $$", "- b", "$$", "- c"],
+  "one dollar more": ["$$ a $ b", "- c", "$$", "- d"],
+  "HTML": ["- a", "", "<ul>", "- b", "</ul>", "- c", "", "- d"],
+  "HTML after text": ["text", "<div>", "- b", "", "- c"],
+  "HTML under an item": ["- a", "<div>", "- b", "", "- c"],
+  "HTML in an item": ["- a", "", "  <div>", "  - x", "- b"],
+  "HTML, a line of spaces": ["<div>", "- b", "  ", "- c", "", "- d"],
+  "preformatted": ["<pre>", "## no", "", "- b", "</pre>", "- c"],
+  "preformatted under an item": ["- a", "<pre>", "- b", "</pre>", "- c"],
+  "script": ["<script>", "- b", "", "- d", "</script>", "- c"],
+  "any tag alone": ["<br>", "- b", "", "- c"],
+  "any tag alone after text": ["text", "<span>", "- b"],
+  "tag with text": ["<b>x</b>", "- c"],
+  "HTML comment after text": ["text", "<!--", "- b", "-->", "- c"],
+  "HTML comment in an item": ["- x", "", "  <!--", "- y", "-->", "- z"],
+  "fence in an item": ["- a", "", "  ```", "  code", "- b", "", "## B", "- c"],
+  "fence under an item": ["- a", "```", "- b", "```", "- c"],
+  "loose nested items": ["- buy", "", "  - milk", "", "  - eggs", "- z"],
+  "heading in an item": ["- a", "", "  ## sub", "", "  more", "- z"],
+  "indented items": ["  - one", "  - two", "  - three"],
+  "items stepping in": ["- a", " - b", "  - c"],
+  "wide marker": ["-   a", "  - b", "- c"],
+  "list name after an indented item": ["  - a", "  ## B", "- c"],
+  "tab after ##": ["- a", "", "##\tB", "- b"],
+  "rule of dashes": ["- a", "", "- - -", "- b"],
+  "rule of asterisks": ["- a", "* * *", "- b"],
+  "in a numbered item": ["1. one", "   - sub", "2. two", "", "   ## h", "- c"],
+  "under a wide number": ["10. one", "   - b", "- c"],
+  "number in a paragraph": ["text", "2. x", "   - s", "- c"],
+  "number after a quote": ["> a", "2. x", "   - s", "- c"],
+  "no-break space": ["\u00a0- b", "- c"],
+  "line separator": ["- one\u2028two", "- b"],
+  "carriage return": ["- one\r- two", "- c"],
+  "separator before code": ["- a", "", "<!-- -->", "", "    - code", "- b"],
+};
+
+test("Obsidian reads math, HTML, code and nested items as the board does", () => {
+  assertSameListItems("E2E Block Case", BLOCK_CASES);
+});
+
 test("Obsidian reads %% comments in a plain note as the board does", () => {
   const version = evalFn(() => /obsidian\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? "");
   const [major, minor] = version.split(".").map(Number);
@@ -3317,7 +3406,11 @@ test("Obsidian reads fences and inline code in a plain note as the board does", 
   assertSameListItems("E2E Fence Case", FENCE_CASES);
 });
 
-/** Fails unless Obsidian indexes in each case's note the list items the parser makes cards of. */
+/**
+ * Fails unless Obsidian indexes in each case's note the list items the parser
+ * makes cards of (not those inside another, nor numbered ones), and the
+ * headings it makes lists of.
+ */
 function assertSameListItems(
   base: string,
   cases: Record<string, string[]>,
@@ -3338,16 +3431,22 @@ function assertSameListItems(
     () => evalFn((list: { path: string; content: string }[]) => list.map(({ path, content }) => {
       const file = app.vault.getAbstractFileByPath(path) as TFile | null;
       const cache = file && app.metadataCache.getFileCache(file);
-      if (!file || !cache?.sections || file.stat.size !== content.length) return null;
-      return (cache.listItems ?? []).map((li) => content.slice(li.position.start.offset, li.position.end.offset));
+      if (!file || !cache?.sections || file.stat.size !== new TextEncoder().encode(content).length) return null;
+      const items = (cache.listItems ?? []).filter((li) => li.parent < 0);
+      return {
+        items: items.map((li) => content.slice(li.position.start.offset, li.position.end.offset)),
+        lists: (cache.headings ?? []).filter((h) => h.level === 2).map((h) => h.heading),
+      };
     }), files),
-    (all) => all.every((items) => items !== null),
+    (all) => all.every((note) => note !== null),
     8000
   );
   const mismatches: string[] = [];
   files.forEach((f, n) => {
-    const obsidian = indexed[n]!.map(ofItem);
-    const board = parseBoard(f.content).lanes.flatMap((l) => l.items.map((i) => ofCard(i.title)));
+    const { items, lists } = indexed[n]!;
+    const parsed = parseBoard(f.content).lanes;
+    const obsidian = [lists, items.filter((s) => !/^\s*\d/.test(s)).map(ofItem)];
+    const board = [parsed.map((l) => l.title), parsed.flatMap((l) => l.items.map((i) => ofCard(i.title)))];
     if (JSON.stringify(obsidian) !== JSON.stringify(board)) {
       mismatches.push(`${f.name}: Obsidian ${JSON.stringify(obsidian)}, board ${JSON.stringify(board)}`);
     }
@@ -3359,7 +3458,7 @@ function assertSameListItems(
  * What belongs to a list item, where the text is not indented as the board
  * writes it: the whole of each item Obsidian indexes against the whole of each
  * card. Left out are lines the board keeps out of a card on purpose
- * (continuesCard in src/parser.ts): a comment on a line of its own; a numbered
+ * (continuesCard in src/blocks.ts): a comment on a line of its own; a numbered
  * line, which is a list item of its own; and a quote, a table, HTML and text
  * after a code block, which Obsidian's index counts to the item although in
  * CommonMark each ends it.
@@ -3370,6 +3469,12 @@ const CARD_TEXT_CASES: Record<string, string[]> = {
   "no space after the dash": ["- a", "-more", "- b"],
   "after a blank line": ["- a", "", "more", "", "- b"],
   "indented after a blank line": ["- a", "", "  more", "- b"],
+  "comment indented after a blank line": ["- a", "", "  %%", "  more", "  %%", "- b"],
+  "code indented after a blank line": ["- a", "", "  ```", "  more", "  ```", "- b"],
+  "math under it": ["- a", "$$", "more", "$$", "- b"],
+  "code by tabs": ["- a", "", "\t\tmore", "- b"],
+  "indented to a wide marker": ["-   a", "", "    more", "- b"],
+  "less than a wide marker": ["-   a", "", "  more", "- b"],
   "indented after two blank lines": ["- a", "", "", "  more", "  still", "- b"],
   "indented by a tab after a blank line": ["- a", "", "\tmore", "- b"],
   "unindented after an indented paragraph": ["- a", "", "  more", "still", "- b"],

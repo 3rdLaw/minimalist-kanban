@@ -48,8 +48,9 @@ Text directly under heading.
 
 ## Second ##
 - [ ] two-space indented card
-   ## three space heading
-  - tab indented thing
+
+## three space heading
+	- tab indented thing
 - [ ] normal
 
 ##NoSpace

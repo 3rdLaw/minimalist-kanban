@@ -145,6 +145,67 @@ describe("the dialog", () => {
     expect(s.text("Home.md").match(/once/g)).toHaveLength(1);
   });
 
+  /** Makes the next write wait for the function returned. */
+  function holdWrite(s: ReturnType<typeof setup>) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const write = s.app.vault.process.getMockImplementation()!;
+    s.app.vault.process.mockImplementationOnce(async (file, fn) => {
+      await held;
+      await write(file, fn);
+    });
+    return release;
+  }
+
+  test("the box takes no typing while the card is written, and does again if that fails", async () => {
+    const s = setup({ "Home.md": HOME });
+    const d = await openDialog(s.plugin);
+    const release = holdWrite(s);
+    d.box.value = "first";
+    d.enter();
+    await vi.waitFor(() => expect(s.app.vault.process).toHaveBeenCalled());
+    expect(d.box.readOnly).toBe(true);
+    release();
+    await vi.waitFor(() => expect(d.isOpen()).toBe(false));
+
+    const again = await openDialog(s.plugin);
+    s.app.vault.process.mockRejectedValueOnce(new Error("disk full"));
+    again.box.value = "second";
+    again.enter();
+    await vi.waitFor(() => expect(again.error()).toContain("disk full"));
+    expect([again.box.readOnly, again.box.value]).toEqual([false, "second"]);
+  });
+
+  test("text typed while the lists are still being read is part of the card", async () => {
+    const s = setup({ "Home.md": HOME });
+    const modal = new AddCardModal((s.plugin as any).app, s.plugin);
+    modal.open();
+    const box = modal.contentEl.querySelector("textarea")!;
+    box.value = "first";
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    box.value = "first plus new words";
+    await vi.waitFor(() => expect(modal.modalEl.isConnected).toBe(false));
+    expect(s.text("Home.md")).toContain("- [ ] first plus new words\n");
+  });
+
+  test("a draft from a dialog opened during the write is not cleared by the first one", async () => {
+    const s = setup({ "Home.md": HOME });
+    const first = await openDialog(s.plugin);
+    const release = holdWrite(s);
+    first.box.value = "first";
+    first.enter();
+    await vi.waitFor(() => expect(s.app.vault.process).toHaveBeenCalled());
+    first.modal.close();
+    const second = await openDialog(s.plugin);
+    second.box.value = "another card";
+    second.modal.close();
+    release();
+    await vi.waitFor(() => expect(s.text("Home.md")).toContain("- [ ] first\n"));
+    await vi.waitFor(() => expect(s.plugin.lastLists().board).toBe("Home.md"));
+    await Promise.resolve();
+    expect(s.plugin.addCardDraft).toBe("another card");
+  });
+
   test("text left on closing is there the next time", async () => {
     const s = setup({ "Home.md": HOME });
     const first = await openDialog(s.plugin);

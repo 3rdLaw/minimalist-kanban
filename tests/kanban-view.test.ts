@@ -72,6 +72,28 @@ describe("KanbanView", () => {
     expect(view.getViewData()).toContain("## New List");
   });
 
+  // What Obsidian compares the board's text with, to find the unsaved edits it
+  // merges into a changed file, and to see whether there is anything to save.
+  test("the text to merge against is the file's, as the board writes it, never the merged one", async () => {
+    const { view } = makeView();
+    const plain = MD.replace("- [ ] Task A", "- Task A");
+    const base = view as unknown as { lastSavedData: string };
+    base.lastSavedData = plain;
+    view.setViewData(plain, true);
+    expect(base.lastSavedData).toBe(plain);
+
+    await fireEvent.click(view.contentEl.querySelector(".kb-add-lane-btn")!);
+    expect(base.lastSavedData).toBe(MD);
+
+    // The file changed: Obsidian has read it, and merged the new list into it.
+    base.lastSavedData = plain.replace("- Task A", "- Task A\n- Remote");
+    view.setViewData(view.getViewData().replace("- [ ] Task A", "- [ ] Task A\n- Remote"), false);
+    expect(base.lastSavedData).toBe(MD.replace("- [ ] Task A", "- [ ] Task A\n- [ ] Remote"));
+    // Different, so the list is still written.
+    expect(view.getViewData()).toContain("## New List");
+    expect(view.getViewData()).not.toBe(base.lastSavedData);
+  });
+
   test("clear resets the board", () => {
     const { view } = makeView();
     view.setViewData(MD, true);

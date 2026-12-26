@@ -88,6 +88,7 @@ export class KanbanView extends TextFileView {
    * uncommitted text whose input was destroyed is handed back in a Notice.
    */
   setViewData(data: string, clear: boolean): void {
+    if (this.unsaved) this.alignMergeBase();
     const next = parseBoard(data);
     const drafts = this.collectDrafts();
     const Sortable = getSortable();
@@ -108,6 +109,25 @@ export class KanbanView extends TextFileView {
       drafts,
       clear ? CLOSED_BEFORE_ADDED : "This board changed on disk while you were typing."
     );
+  }
+
+  /**
+   * When the file changes under an unsaved edit, Obsidian works out the edit
+   * by comparing the board's text with the file's as last read, and applies
+   * it to the new text. A board writes some lines differently from how it
+   * read them (`- a` as `- [ ] a`), and those would count as edits: enough of
+   * them, and the other change is overwritten. So the text to compare with is
+   * the file's as the board would write it.
+   *
+   * It is the file's, not the board's: save() writes nothing when the board's
+   * text equals it. The field is not in Obsidian's API; without it this does
+   * nothing.
+   */
+  private alignMergeBase() {
+    const view = this as { lastSavedData?: unknown };
+    if (typeof view.lastSavedData === "string") {
+      view.lastSavedData = serializeBoard(parseBoard(view.lastSavedData));
+    }
   }
 
   /** Every write goes through here: the debounced one, saveNow(), and Obsidian's own. */
@@ -216,6 +236,7 @@ export class KanbanView extends TextFileView {
         // disk over the change that caused the remount.
         if (this.props !== props) return;
         this.board = updatedBoard;
+        if (!this.unsaved) this.alignMergeBase();
         this.unsaved = true;
         this.requestSave();
       },

@@ -33,13 +33,17 @@ function shape(board: Board) {
 }
 
 function assertIdempotent(markdown: string, label: string) {
-  const first = serializeBoard(parseBoard(markdown));
+  const read = parseBoard(markdown);
+  const first = serializeBoard(read);
   const second = serializeBoard(parseBoard(first));
   expect(second, `${label}: second save changed the file again`).toBe(first);
-  expect(
-    shape(parseBoard(second)),
-    `${label}: board structure drifted on re-parse`
-  ).toEqual(shape(parseBoard(first)));
+  // The board first read, not the one read from `first`, which is that of
+  // `second` by definition.
+  const cards = (board: Board) => {
+    const { lanes, archive } = shape(board);
+    return { lanes: lanes.map(({ title, items }) => ({ title, items })), archive };
+  };
+  expect(cards(parseBoard(first)), `${label}: a save changed the board`).toEqual(cards(read));
 }
 
 const FM = ["---", "kanban-plugin: board", "---", ""];
