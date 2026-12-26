@@ -76,7 +76,9 @@ but are **not** Sync. Shared helpers are in `specs/helpers.ts`.
 17. The card menu opens with a tap on ⋮; "Edit card" opens the keyboard.
 18. "Move to list" (flat on phones), Delete, and a tap on Undo.
 19. The add-card box under a full list is clear of Obsidian's floating
-    navigation bar.
+    navigation bar. From Obsidian 1.16 the bar and the menus are native views,
+    outside the page: `navigationBar()` and `menuItem()` in `helpers.ts` find
+    them through UiAutomator.
 
 **enter.e2e.ts** ("Enter key adds new line on mobile")
 

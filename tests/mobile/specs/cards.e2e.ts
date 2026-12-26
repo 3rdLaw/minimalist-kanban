@@ -19,6 +19,9 @@ import {
   touch,
   waitForFile,
   type Pt,
+  hasNativeInterface,
+  menuItem,
+  navigationBar,
 } from "./helpers";
 
 // Cards: what a tap on a card does, and what closing the board does to a
@@ -33,22 +36,6 @@ function centreOf(selector: string): Promise<Pt | null> {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, selector);
-}
-
-/** The visible element matching `selector` whose text is `text`: its centre. */
-function byText(selector: string, text: string): Promise<Pt | null> {
-  return browser.execute(
-    (sel, t) => {
-      const el = Array.from(document.querySelectorAll<HTMLElement>(sel)).find(
-        (e) => e.textContent?.trim() === t && e.offsetParent !== null,
-      );
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    },
-    selector,
-    text,
-  );
 }
 
 async function waitFor<T>(fn: () => Promise<T | null | false>, what: string, timeout = 10_000): Promise<T> {
@@ -68,7 +55,7 @@ async function cardMenuAction(title: string, item: string): Promise<void> {
   }, title);
   assert.ok(btn, `no menu button on "${title}"`);
   await tap(btn);
-  await tap(await waitFor(() => byText(".menu-item-title", item), `no menu item "${item}"`));
+  await tap(await waitFor(() => menuItem(item), `no menu item "${item}"`));
 }
 
 describe("Cards on Android", function () {
@@ -199,29 +186,30 @@ describe("Cards on Android", function () {
         });
       const undo = leaf.querySelector(".kb-undo-btn")!.getBoundingClientRect();
       const undoHit = document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2);
-      const navbar = Array.from(document.querySelectorAll(".mobile-navbar")).find(
-        (n) => (n as HTMLElement).offsetParent !== null || getComputedStyle(n).position === "fixed",
-      );
       return {
         toast: r(toast),
         header: r(leaf.querySelector(".view-header")),
         view: r(leaf.querySelector(".kb-view")),
-        navbar: r(navbar ?? null),
         actions,
         undoHit: undoHit?.closest(".kb-undo-btn") ? "undo" : `${undoHit?.tagName}.${undoHit?.className}`,
         innerHeight: window.innerHeight,
       };
     });
-    console.log("undo toast:", JSON.stringify(m));
+    const navbar = await navigationBar();
+    console.log("undo toast:", JSON.stringify({ ...m, navbar }));
     await screenshot("undo-toast-position");
     assert.ok(m.toast && m.header && m.view, "toast, header or view not found");
     assert.ok(m.toast.top >= m.header.bottom, `the toast (from ${m.toast.top}) covers the header (to ${m.header.bottom})`);
     assert.ok(m.toast.bottom <= m.view.bottom && m.toast.bottom <= m.innerHeight, `the toast ends at ${m.toast.bottom}, outside the view`);
-    if (m.navbar) {
-      assert.ok(m.toast.bottom <= m.navbar.top, `the toast (to ${m.toast.bottom}) is under the navigation bar (from ${m.navbar.top})`);
+    assert.ok(navbar, "no navigation bar found");
+    assert.ok(m.toast.bottom <= navbar.top, `the toast (to ${m.toast.bottom}) is under the navigation bar (from ${navbar.top})`);
+    // The native interface draws the header's buttons too, over the page's own
+    // (which then never get a tap); that the toast is below the header is all
+    // the page can tell there.
+    if (!(await hasNativeInterface())) {
+      assert.ok(m.actions.length > 0, "no header buttons found");
+      assert.deepEqual(m.actions.filter((a) => !a.own), [], "header buttons covered");
     }
-    assert.ok(m.actions.length > 0, "no header buttons found");
-    assert.deepEqual(m.actions.filter((a) => !a.own), [], "header buttons covered");
     assert.equal(m.undoHit, "undo", "the Undo button is covered");
 
     await tap(await waitFor(() => centreOf(".kb-test-leaf .kb-undo-btn"), "no Undo button"));

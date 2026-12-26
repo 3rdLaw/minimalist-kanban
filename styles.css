@@ -419,10 +419,25 @@
   overflow-y: clip;
 }
 
-/* On phones Obsidian renders floating nav icons at the bottom of the
-   viewport.  Extra bottom padding keeps lane content above them. */
+/* On phones Obsidian floats a navigation bar over the bottom of the view.
+   --kb-nav-space is how far up it reaches: 64px where Obsidian does not say
+   (before 1.12), else the values Obsidian places the bar by, 76px on 1.15.1
+   and 104px under 1.16's native bar on Android. Not --view-bottom-spacing:
+   it leaves out the gap below the bar, 16px of the 104. The bottom inset
+   includes the keyboard while that is up, hence the subtraction. */
+.is-phone .kb-view {
+  --kb-nav-space: 64px;
+}
+
+.is-phone.is-floating-nav .kb-view,
+.is-phone.auto-full-screen .kb-view {
+  --kb-nav-space: calc(
+    var(--navbar-bottom-offset, 12px) - var(--keyboard-height, 0px) + var(--navbar-height, 52px)
+  );
+}
+
 .is-phone .kb-board {
-  padding-bottom: 64px;
+  padding-bottom: max(64px, var(--kb-nav-space));
 }
 
 .is-mobile .kb-item-edit,
@@ -446,14 +461,11 @@
   z-index: var(--layer-popover);
 }
 
-/* On a phone the view runs under Obsidian's floating navigation bar, whose
-   height (with the safe-area inset) Obsidian publishes as
-   --view-bottom-spacing. With the keyboard up the navigation bar is hidden
-   but the variable stays at 52px (measured, Obsidian 1.15.1), so the toast
-   sits 68px above the keyboard; max() guards against a negative value.
-   64px, the board's own clearance, where an older Obsidian does not set it. */
+/* 16px above Obsidian's floating navigation bar (--kb-nav-space, above). With
+   the keyboard up the bar is hidden but the space for it stays, so the toast
+   sits 68px above the keyboard (Obsidian 1.15.1). */
 .is-phone .kb-toast-region {
-  bottom: calc(max(var(--view-bottom-spacing, 64px), 0px) + 16px);
+  bottom: calc(max(var(--kb-nav-space), 0px) + 16px);
 }
 
 .kb-undo-toast {

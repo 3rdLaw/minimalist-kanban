@@ -24,6 +24,8 @@ import {
   applyMutation,
   type Pt,
   type Rect,
+  menuItem,
+  navigationBar,
 } from "./helpers";
 
 // The soft keyboard, typing, menus and notices in the real Android app
@@ -76,11 +78,11 @@ async function openCardMenu(title: string): Promise<void> {
   assert.ok(btn, `no menu button on "${title}"`);
   console.log(`menu button on "${title}": ${btn.w}x${btn.h} CSS px`);
   await tap(btn);
-  await waitFor(() => byText(".menu-item-title", "Delete card"), "card menu did not open");
+  await waitFor(() => menuItem("Delete card"), "card menu did not open");
 }
 
 async function tapMenuItem(title: string): Promise<void> {
-  const at = await waitFor(() => byText(".menu-item-title", title), `no menu item "${title}"`);
+  const at = await waitFor(() => menuItem(title), `no menu item "${title}"`);
   await tap(at);
 }
 
@@ -405,12 +407,6 @@ describe("Keyboard, menus and notices on Android", function () {
     const m = await browser.execute(() => {
       const box = document.querySelector<HTMLElement>(".kb-test-leaf .kb-lane .kb-add-item-input")!;
       const r = box.getBoundingClientRect();
-      // Whatever Obsidian draws at the bottom centre of the screen, widened
-      // to its outermost container that is still bar-sized.
-      let bar: Element | null = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 40);
-      if (bar?.closest(".kb-board")) bar = null;
-      while (bar?.parentElement && bar.parentElement.getBoundingClientRect().height < 200) bar = bar.parentElement;
-      const br = bar?.getBoundingClientRect();
       const probes = [
         [r.left + 4, r.bottom - 4],
         [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
@@ -422,16 +418,16 @@ describe("Keyboard, menus and notices on Android", function () {
         .map((p) => `(${Math.round(p.x)},${Math.round(p.y)}): ${p.el?.tagName}.${p.el?.className}`);
       return {
         box: { top: r.top, bottom: r.bottom },
-        bar: bar && br ? { cls: `${bar.tagName}.${bar.className}`, top: br.top, bottom: br.bottom } : null,
         covered,
       };
     });
-    console.log("navigation bar:", JSON.stringify(m));
+    const bar = await navigationBar();
+    console.log("navigation bar:", JSON.stringify({ ...m, bar }));
     await screenshot("navbar-long-list");
-    assert.ok(m.bar, "nothing of Obsidian's at the bottom of the screen: its phone navigation changed, re-check the padding");
+    assert.ok(bar, "no navigation bar found: Obsidian's phone navigation changed, re-check the padding");
     assert.ok(
-      m.box.bottom <= m.bar.top,
-      `add-card box bottom ${Math.round(m.box.bottom)} is under the navigation bar (top ${Math.round(m.bar.top)}, ${m.bar.cls})`,
+      m.box.bottom <= bar.top,
+      `add-card box bottom ${Math.round(m.box.bottom)} is under the navigation bar (top ${Math.round(bar.top)})`,
     );
     assert.deepEqual(m.covered, [], "the add-card box is covered");
   });

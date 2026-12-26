@@ -19,6 +19,7 @@ import {
   waitForFile,
   type Pt,
   type Rect,
+  menuItem,
 } from "./helpers";
 
 // What Enter does on a soft keyboard, and the check-mark submit button that
@@ -341,11 +342,8 @@ describe("Enter key and submit button on Android", function () {
       await tap({ x: (ed.menu.left + ed.menu.right) / 2, y: (ed.menu.top + ed.menu.bottom) / 2 });
       const opened = await browser
         .waitUntil(
-          async () =>
-            browser.execute(() =>
-              Array.from(document.querySelectorAll(".menu-item-title")).some((e) => e.textContent?.trim() === "Delete card"),
-            ),
-          { timeout: 3000, interval: 100 },
+          async () => !!(await menuItem("Delete card")),
+          { timeout: 5000, interval: 100 },
         )
         .catch(() => false);
       await screenshot("menu-tap-while-editing");

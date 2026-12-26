@@ -27,4 +27,13 @@ describe("styles.css", () => {
     expect(css).not.toMatch(/copy-code-button[^{]*\{[^}]*position\s*:/);
     expect(css).not.toMatch(/\.kb-item-title pre\s*\{/);
   });
+
+  // Obsidian 1.16's native bar on Android is taller and sits higher than the
+  // fixed 64px allowed for, so it covered the add-card box of a full list.
+  test("clears Obsidian's navigation bar by where Obsidian puts it", () => {
+    const [space] = declarationsFor(".is-phone.is-floating-nav .kb-view");
+    for (const v of ["--navbar-bottom-offset", "--navbar-height", "--keyboard-height"]) expect(space).toContain(v);
+    expect(declarationsFor(".is-phone .kb-board")).toEqual(["padding-bottom: max(64px, var(--kb-nav-space));"]);
+    expect(declarationsFor(".is-phone .kb-toast-region")[0]).toContain("var(--kb-nav-space)");
+  });
 });

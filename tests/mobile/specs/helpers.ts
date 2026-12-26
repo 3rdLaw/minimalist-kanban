@@ -376,6 +376,83 @@ const dev = (m: Mapping, p: Pt): Pt => ({
   y: Math.round(m.origin.y + p.y * m.dpr),
 });
 
+// ── Obsidian's native interface ─────────────────────────
+// Since 1.16 Obsidian on Android draws its menus and navigation bar with
+// native views (setting "Native interface", on by default). They are not in
+// the page, so they are found through UiAutomator instead.
+
+interface NativeNode {
+  /** Its text, or else its content description. */
+  label: string;
+  rect: Rect;
+}
+
+/** Every native view on screen outside the WebView, in CSS px. */
+async function nativeNodes(): Promise<NativeNode[]> {
+  const m = await mapping();
+  const xml = await inNative(async () => {
+    // A menu is a window of its own, which the page source leaves out otherwise.
+    await browser.updateSettings({ enableMultiWindows: true });
+    try {
+      return await browser.getPageSource();
+    } finally {
+      await browser.updateSettings({ enableMultiWindows: false });
+    }
+  });
+  const outside = xml.replace(/<android\.webkit\.WebView[\s\S]*<\/android\.webkit\.WebView>/, "");
+  const nodes: NativeNode[] = [];
+  for (const [, attrs] of outside.matchAll(/<[\w.$]+ ([^>]*?)\/?>/g)) {
+    const a = Object.fromEntries(Array.from(attrs.matchAll(/([\w-]+)="([^"]*)"/g), (x) => [x[1], x[2]]));
+    const b = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(a.bounds ?? "");
+    if (!b) continue;
+    const x = (v: string) => (+v - m.origin.x) / m.dpr;
+    const y = (v: string) => (+v - m.origin.y) / m.dpr;
+    nodes.push({
+      label: a.text || a["content-desc"] || "",
+      rect: { left: x(b[1]), top: y(b[2]), right: x(b[3]), bottom: y(b[4]) },
+    });
+  }
+  return nodes;
+}
+
+export const hasNativeInterface = () => browser.execute(() => document.body.classList.contains("has-native-chrome"));
+
+/** The centre of the open menu's item `title`, in Obsidian's own menu or a native one. */
+export async function menuItem(title: string): Promise<Pt | null> {
+  const inPage = await browser.execute((t) => {
+    const el = Array.from(document.querySelectorAll<HTMLElement>(".menu-item-title")).find(
+      (e) => e.textContent?.trim() === t && e.offsetParent !== null,
+    );
+    const r = el?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }, title);
+  if (inPage || !(await hasNativeInterface())) return inPage;
+  const r = (await nativeNodes()).find((n) => n.label === title)?.rect;
+  return r ? { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } : null;
+}
+
+/** Obsidian's floating navigation bar, drawn in the page or natively. */
+export async function navigationBar(): Promise<Rect | null> {
+  if (!(await hasNativeInterface())) {
+    return browser.execute(() => {
+      const bar = Array.from(document.querySelectorAll<HTMLElement>(".mobile-navbar")).find(
+        (n) => n.offsetParent !== null || getComputedStyle(n).position === "fixed",
+      );
+      const r = bar?.getBoundingClientRect();
+      return r && r.height > 0 ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null;
+    });
+  }
+  const nodes = await nativeNodes();
+  const button = nodes.find((n) => n.label === "Open quick switcher")?.rect;
+  if (!button) return null;
+  // The outermost view around the button that is still bar-sized.
+  const around = nodes
+    .map((n) => n.rect)
+    .filter((r) => r.top <= button.top && r.bottom >= button.bottom && r.left <= button.left && r.right >= button.right)
+    .filter((r) => r.bottom - r.top < 200);
+  return around.reduce((a, b) => (b.top < a.top || b.right - b.left > a.right - a.left ? b : a), button);
+}
+
 type Seg = { to: Pt; ms: number } | { pause: number };
 
 type Action =
