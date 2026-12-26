@@ -388,7 +388,7 @@ interface NativeNode {
 }
 
 /** Every native view on screen outside the WebView, in CSS px. */
-async function nativeNodes(): Promise<NativeNode[]> {
+export async function nativeNodes(): Promise<NativeNode[]> {
   const m = await mapping();
   const xml = await inNative(async () => {
     // A menu is a window of its own, which the page source leaves out otherwise.

@@ -47,6 +47,9 @@ export class KanbanView extends TextFileView {
   /** A change requestSave() has been asked to write and save() has not run since. */
   private unsaved = false;
 
+  /** The header button that switches to Markdown. */
+  readonly toggleEl: HTMLElement;
+
   get hasUnsavedChange(): boolean {
     return this.unsaved;
   }
@@ -54,9 +57,10 @@ export class KanbanView extends TextFileView {
   constructor(leaf: WorkspaceLeaf, plugin: KanbanBoardPlugin) {
     super(leaf);
     this.plugin = plugin;
-    this.addAction("file-text", "Toggle markdown view", () => {
+    this.toggleEl = this.addAction("file-text", "Toggle markdown view", () => {
       void this.plugin.toggleViewFromView(this);
     });
+    this.toggleEl.setAttribute("data-kb-toggle", "1");
   }
 
   getViewType(): string {

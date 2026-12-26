@@ -3,6 +3,8 @@ import { before, beforeEach, afterEach, describe, it } from "mocha";
 import assert from "node:assert/strict";
 import { obsidianPage } from "wdio-obsidian-service";
 import {
+  nativeNodes,
+  hasNativeInterface,
   BOARD,
   LONG,
   dismissDraftNotices,
@@ -376,6 +378,42 @@ describe("Keyboard, menus and notices on Android", function () {
     });
     assert.deepEqual(state, { cls: "kb-item-edit", value: "Walk the dog" });
     assert.ok(await browser.isKeyboardShown(), "Android reports no soft keyboard");
+  });
+
+  // Since 1.16 the header's buttons are native views, laid out in the order of the page's.
+  it("keeps the button that switches views left of the bookmark on the board and in Markdown", async function () {
+    await open(BOARD);
+    await browser.executeObsidian(({ app }, path) => {
+      const plugin = (app as unknown as {
+        internalPlugins: { getEnabledPluginById(id: string): { addItem(item: object): void } | null };
+      }).internalPlugins.getEnabledPluginById("bookmarks");
+      if (!plugin) throw new Error("the Bookmarks core plugin is off");
+      plugin.addItem({ type: "file", ctime: 0, path });
+    }, BOARD);
+    const isSwitch = (label: string) => /^(Toggle markdown view|Switch to kanban view)$/.test(label);
+    const order = async (): Promise<string[]> => {
+      const buttons = (await hasNativeInterface())
+        ? (await nativeNodes()).map((n) => ({ label: n.label, left: n.rect.left }))
+        : await browser.executeObsidian(({ app, obsidian }) =>
+            Array.from(
+              app.workspace.getActiveViewOfType(obsidian.View)!.containerEl.querySelectorAll<HTMLElement>(".view-actions > .view-action"),
+            )
+              .filter((e) => e.offsetParent !== null)
+              .map((e) => ({ label: e.getAttribute("aria-label") ?? "", left: e.getBoundingClientRect().left })));
+      return buttons
+        .sort((a, b) => a.left - b.left)
+        .map((b) => (isSwitch(b.label) ? "switch" : /bookmark/i.test(b.label) ? "bookmark" : ""))
+        .filter((l, i, all) => l && all.indexOf(l) === i);
+    };
+    for (const view of ["kanban-board", "markdown", "kanban-board"]) {
+      if ((await browser.executeObsidian(({ app, obsidian }) => app.workspace.getActiveViewOfType(obsidian.View)?.getViewType())) !== view) {
+        await browser.executeObsidianCommand("minimalist-kanban:toggle-kanban-view");
+      }
+      let now: string[] = [];
+      await browser.waitUntil(async () => (now = await order()).length === 2, { timeout: 10_000, timeoutMsg: `${view}: buttons missing` });
+      await screenshot(`header-${view}`);
+      assert.deepEqual(now, ["switch", "bookmark"], view);
+    }
   });
 
   it("moves, deletes and undoes from the phone card menu", async function () {

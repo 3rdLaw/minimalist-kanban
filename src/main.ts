@@ -29,6 +29,12 @@ interface OptionalApp {
   } | null;
 }
 
+/** Moves a header button before its neighbours, unless it is there already. */
+function keepLeftmost(button: Element) {
+  const { parentElement } = button;
+  if (parentElement?.firstElementChild !== button) parentElement?.prepend(button);
+}
+
 export default class KanbanBoardPlugin extends Plugin {
   settings: KBSettings = { ...DEFAULT_SETTINGS };
   private bypassRedirectLeaves = new WeakSet<WorkspaceLeaf>();
@@ -316,10 +322,17 @@ export default class KanbanBoardPlugin extends Plugin {
    * Gives the Markdown view of a board a "Switch to kanban view" action, and
    * takes it away from a Markdown view that has since moved on to a file that
    * is not a board. Runs on every layout change, so it must be idempotent.
+   *
+   * The switch is kept leftmost in both views. addAction() puts each button
+   * before the ones there, and Obsidian adds the bookmark after a board view
+   * has made its switch but before a Markdown view is given one, so the two
+   * would trade places on every switch. (The bookmark is added on this same
+   * event, by a handler registered before ours.)
    */
   private injectToggleButtons() {
     this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
       const view = leaf.view;
+      if (view instanceof KanbanView) keepLeftmost(view.toggleEl);
       if (!(view instanceof MarkdownView)) return;
       const existing = view.containerEl.querySelector("[data-kb-toggle]");
       const file = view.file;
@@ -327,7 +340,10 @@ export default class KanbanBoardPlugin extends Plugin {
         existing?.remove();
         return;
       }
-      if (existing) return;
+      if (existing) {
+        keepLeftmost(existing);
+        return;
+      }
 
       // addAction draws it as the view's own actions are drawn (a
       // `clickable-icon view-action` button), which a hand-made element

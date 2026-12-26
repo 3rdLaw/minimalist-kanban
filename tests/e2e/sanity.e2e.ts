@@ -32,6 +32,13 @@ interface AppInternals {
     activeTab: { id: string; containerEl: HTMLElement } | null;
     containerEl: HTMLElement;
   };
+  internalPlugins: {
+    getEnabledPluginById(id: "bookmarks"): {
+      items: { path?: string }[];
+      addItem(item: { type: "file"; ctime: number; path: string }): void;
+      removeItem(item: { path?: string }): void;
+    } | null;
+  };
   commands: {
     executeCommandById(id: string): boolean;
     commands: Record<string, { id: string; name: string; checkCallback?(checking: boolean): boolean | void }>;
@@ -1411,6 +1418,44 @@ function toggleActionState() {
     };
   });
 }
+
+/** The front view's visible header actions, left to right: the switch, the bookmark, others. */
+function headerActionOrder(): { type: string | undefined; order: string[] } {
+  return evalFn(() => {
+    const view = app.workspace.getMostRecentLeaf()?.view;
+    const actions = [...(view?.containerEl.querySelectorAll<HTMLElement>(".view-actions > .view-action") ?? [])];
+    return {
+      type: view?.getViewType(),
+      order: actions.filter((el) => el.offsetParent !== null).map((el) =>
+        el.hasAttribute("data-kb-toggle") ? "switch" : el.classList.contains("mod-bookmark") ? "bookmark" : "other"),
+    };
+  });
+}
+
+test("the button that switches views is left of the bookmark in both views, whichever was open first", () => {
+  createBoard();
+  const bookmark = (on: boolean) => evalFn((path: string, add: boolean) => {
+    const plugin = (app as unknown as AppInternals).internalPlugins.getEnabledPluginById("bookmarks");
+    if (!plugin) throw new Error("the Bookmarks core plugin is off");
+    const item = plugin.items.find((i) => i.path === path);
+    if (add && !item) plugin.addItem({ type: "file", ctime: 0, path });
+    if (!add && item) plugin.removeItem(item);
+  }, TEST_PATH, on);
+  bookmark(true);
+  try {
+    const orders: string[] = [];
+    for (const type of ["kanban-board", "markdown", "kanban-board", "markdown"]) {
+      if (orders.length > 0) cli('command id="minimalist-kanban:toggle-kanban-view"');
+      const now = waitUntil(headerActionOrder, (h) => h.type === type && h.order.includes("bookmark") && h.order.includes("switch"), 5000);
+      orders.push(`${type}: ${now.order.slice(0, 2).join(" ")}`);
+    }
+    assert.deepEqual(orders, orders.map((o) => o.replace(/: .*/, ": switch bookmark")));
+  } finally {
+    bookmark(false);
+    if (headerActionOrder().type === "markdown") cli('command id="minimalist-kanban:toggle-kanban-view"');
+    waitForDom(".kb-lane", "3", 8000);
+  }
+});
 
 test("the Markdown view's switch-to-kanban action looks like the view's own actions", () => {
   createBoard();

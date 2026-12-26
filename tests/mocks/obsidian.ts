@@ -128,7 +128,12 @@ export class TextFileView {
   file: TFile | null = null;
   data = "";
   contentEl: HTMLElement;
-  addAction = vi.fn();
+  actionsEl = document.createElement("div");
+  addAction = vi.fn(() => {
+    const button = document.createElement("button");
+    this.actionsEl.prepend(button);
+    return button;
+  });
 
   constructor(leaf: any) {
     this.leaf = leaf;
