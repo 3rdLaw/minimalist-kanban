@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-41 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+47 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; `Code.md`: a card with a fenced code
 block, a plain card, one with a link and one with a sub-task; two plain notes for link suggestions).
@@ -149,6 +149,26 @@ background")
 40. A tap on a link in a card follows it and opens no editor.
 41. A tap on a task checkbox in a card's text opens the card's editor on
     its text, and neither ticks the box on screen nor changes the file.
+
+**add-card.e2e.ts**
+
+42. "Add card" from a note: the text box, the list and Add are above the
+    keyboard; a list is picked and the card added by tap, and saved.
+43. In that dialog, Back closes the link suggestions first and then the
+    dialog; the text is there on reopening; Enter adds the card.
+44. "New kanban board": name, folder and Create are above the keyboard.
+45. "Add card" in the menu of Obsidian's icon opens the dialog. The test
+    long-presses the icon in the app drawer: the one on the home screen, if
+    any, is a launcher suggestion, and a press there may show no menu.
+    With Obsidian running; from a cold start it was only tried by hand.
+46. "Other text" under a list: an entry's remove button is at least 32px
+    and works by tap, as does Undo.
+
+And in **keyboard.e2e.ts**:
+
+47. The button that switches views is left of the bookmark on the board and
+    in Markdown. From 1.16 this reads the native header, which draws the
+    page's buttons in their order but never draws a bookmark filled.
 
 ### Expected failures, quarantine and mutations
 

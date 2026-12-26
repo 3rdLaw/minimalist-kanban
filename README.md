@@ -32,7 +32,7 @@ The plugin renders this as a drag-and-drop board. Every change writes back to th
 
 ## Creating a board
 
-Open the command palette (`Ctrl/Cmd + P`) and run **Create new Kanban board**. This creates a new Markdown file with the required frontmatter and three starter lists.
+Open the command palette (`Ctrl/Cmd + P`) and run **Create new kanban board**. It asks for a name and a folder, and creates a Markdown file there with the required frontmatter and three starter lists. Leave both as they are for a "Kanban Board" in your folder for new notes.
 
 You can also create a board manually — any `.md` file with this frontmatter will be opened as a board:
 
@@ -42,8 +42,19 @@ kanban-plugin: board
 ---
 ```
 
+## Adding a card from anywhere
+
+Run **Add card** from the command palette, or give it a hotkey. Type the card, check the list next to "Add to", and press Enter or **Add**. The dialog starts on the board you are looking at, or else on the list you last added to on this device. If you close it without adding, the text is there the next time, until Obsidian closes.
+
+On Android, a long press on Obsidian's home screen icon has **Add card** too. Obsidian offers plugins no documented way to do this, so a future version could drop that entry; the command does not depend on it.
+
+## Text that is not a card
+
+Text right under a card is part of the card, as it is in any Markdown list, and is indented to match when the board is next saved. Anything else a board file holds, such as a comment, a `###` heading or a table, is listed under its list as **Other text**, or before the lists as **Text above the lists**. It is read-only there: each entry has a button to remove it, with Undo, and you can edit it in the Markdown view. Its place in the file does not change. An `%%` or `<!-- -->` comment inside a card shows when you edit the card.
+
 ## Features
 
+- **Add card** from any note, to any board and list (see above)
 - **Drag-and-drop** cards between lists, and reorder lists by dragging the grip handle
 - **Inline editing** — click a card to edit its text
 - **Multi-line cards** — use Shift+Enter to add line breaks within a card, or set Enter to add them (on every device, or only on phones and tablets, where on-screen keyboards have no Shift+Enter); a check-mark button then submits
@@ -67,6 +78,7 @@ Minimalist Kanban reads the same `kanban-plugin: board` frontmatter and Markdown
 A few things to note:
 - Old plugin metadata blocks (`%% kanban:settings %%`) are preserved in the file but ignored.
 - Date and time metadata on cards (`@{…}`) isn't supported. It stays in the card's text and shows as written. Lane markers such as `**Complete**` stay in the file but have no effect.
+- Other text in the file is shown under its list; see "Text that is not a card".
 - All cards are stored with checkbox syntax (`- [ ]`/`- [x]`) for compatibility with Obsidian Tasks.
 
 ## Settings
