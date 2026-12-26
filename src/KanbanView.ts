@@ -2,6 +2,8 @@ import { Notice, TextFileView, TFile, WorkspaceLeaf } from "obsidian";
 import { flushSync, mount, unmount } from "svelte";
 import type { Board } from "./types";
 import type KanbanBoardPlugin from "./main";
+import { ListGoneError, findList } from "./addCard";
+import type { ListTarget } from "./addCard";
 import { parseBoard, serializeBoard } from "./parser";
 import { reactive } from "./reactive.svelte";
 import { reconcileIds } from "./reconcile";
@@ -27,6 +29,7 @@ interface BoardProps {
 interface BoardExports {
   externalUpdate: () => void;
   commitEdits: () => void;
+  addCard: (laneId: string, title: string) => void;
 }
 
 /** Text the user has typed into the board but not yet committed. */
@@ -43,6 +46,10 @@ export class KanbanView extends TextFileView {
   private props: BoardProps | null = null;
   /** A change requestSave() has been asked to write and save() has not run since. */
   private unsaved = false;
+
+  get hasUnsavedChange(): boolean {
+    return this.unsaved;
+  }
 
   constructor(leaf: WorkspaceLeaf, plugin: KanbanBoardPlugin) {
     super(leaf);
@@ -114,6 +121,20 @@ export class KanbanView extends TextFileView {
    */
   saveNow(): Promise<void> {
     return this.unsaved ? this.save() : Promise.resolve();
+  }
+
+  /**
+   * Adds a card as the board's own add-card box does, and writes it at once.
+   * The board stays mounted, so text being typed on it stays too.
+   */
+  async addCard(target: ListTarget, title: string): Promise<void> {
+    const lane = findList(this.board, target);
+    if (!lane || !this.component) throw new ListGoneError(target);
+    this.component.addCard(lane.id, title);
+    flushSync();
+    // The card is on the board now. If writing it fails, Obsidian has said so
+    // and kept a backup, and the board's next save writes it.
+    await this.saveNow().catch(() => {});
   }
 
   /**

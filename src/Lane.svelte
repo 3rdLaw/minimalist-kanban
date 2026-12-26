@@ -1,5 +1,7 @@
 <script>
   import Item from "./Item.svelte";
+  import OtherText from "./OtherText.svelte";
+  import { otherText } from "./otherText";
   import { getSortable } from "./sortable";
   const Sortable = getSortable();
   import { Menu, Platform } from "obsidian";
@@ -33,6 +35,8 @@
   export let onItemEdit = () => {};
   /** @type {(detail: any) => void} */
   export let onItemShowMenu = () => {};
+  /** @type {(entries: import("./otherText").OtherTextEntry[]) => void} */
+  export let onOtherTextRemove = () => {};
 
   let itemsEl;
   let sortableInstance;
@@ -284,6 +288,8 @@
       />
     {/each}
   </div>
+
+  <OtherText entries={otherText(lane.extra)} onRemove={onOtherTextRemove} />
 
   <div class="kb-lane-footer">
     <div class="kb-input-wrap">

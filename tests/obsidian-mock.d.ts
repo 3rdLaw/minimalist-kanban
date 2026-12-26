@@ -27,6 +27,9 @@ declare module "obsidian" {
   namespace Menu {
     const instances: Menu[];
   }
+  namespace Modal {
+    const instances: Modal[];
+  }
   namespace Notice {
     const instances: Notice[];
   }

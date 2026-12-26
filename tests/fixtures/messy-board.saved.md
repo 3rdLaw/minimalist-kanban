@@ -19,9 +19,9 @@ Second paragraph with trailing spaces.
 Text directly under heading.
 - [ ] plain dash card
 - [ ] star card
-+ plus card
+- [ ] plus card
 - [X] capital X card
--no space card
+  -no space card
 1. numbered item
 2. second numbered
 - [ ] card with child list

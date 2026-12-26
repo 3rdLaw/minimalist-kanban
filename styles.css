@@ -242,6 +242,93 @@
   field-sizing: content;
 }
 
+/* Text in the file that is not a card (OtherText.svelte). `.kb-board button.`
+   for specificity, as for the submit button below. */
+
+.kb-other-text {
+  flex-shrink: 0;
+  padding: 0 8px;
+  font-size: var(--kb-font-size-small);
+  color: var(--text-muted);
+}
+
+.kb-board button.kb-other-text-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.kb-board button.kb-other-text-toggle:hover {
+  color: var(--text-normal);
+}
+
+.kb-other-text.is-open > .kb-other-text-toggle svg {
+  transform: rotate(90deg);
+}
+
+.kb-other-text-entries {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.kb-other-text-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 0 4px 10px;
+}
+
+.kb-other-text-body {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--kb-font-size);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.kb-other-text-tag {
+  margin-inline-end: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  font-size: var(--kb-font-size-small);
+}
+
+.kb-board button.kb-other-text-remove {
+  flex-shrink: 0;
+}
+
+.is-mobile .kb-board button.kb-other-text-toggle,
+.is-mobile .kb-board button.kb-other-text-remove {
+  min-height: 40px;
+}
+
+.is-mobile .kb-board button.kb-other-text-remove {
+  min-width: 40px;
+}
+
+.kb-above-lists {
+  order: -1;
+  flex-shrink: 0;
+  max-width: 272px;
+  background: var(--background-secondary);
+  border-radius: 8px;
+  padding: 4px 0;
+}
+
 /* Add item input */
 
 .kb-lane-footer {
@@ -355,6 +442,13 @@
 .kb-add-lane {
   min-width: 272px;
   flex-shrink: 0;
+}
+
+.kb-no-lists {
+  max-width: 272px;
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: var(--kb-font-size);
 }
 
 .kb-add-lane-btn {
@@ -550,7 +644,8 @@
 .kb-link-suggest {
   display: none;
   position: fixed;
-  z-index: var(--layer-popover, 300);
+  /* Above a dialog, which can have a text box with suggestions too. */
+  z-index: var(--layer-menu, 300);
   max-height: 250px;
   overflow-y: auto;
   min-width: 200px;
@@ -562,4 +657,55 @@
 
 .kb-link-suggest.is-active {
   display: block;
+}
+
+/* "Add card" dialog */
+
+.kb-add-card-text {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  resize: none;
+  field-sizing: content;
+  min-height: 4.5em;
+}
+
+.kb-add-card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-muted);
+}
+
+.kb-add-card-row > span {
+  flex-shrink: 0;
+}
+
+.kb-add-card .kb-add-card-list {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-add-card-error {
+  margin-top: 8px;
+  color: var(--text-error);
+}
+
+.kb-add-card-error:empty {
+  display: none;
+}
+
+/* Obsidian lets the keyboard cover a phone dialog's bottom padding. */
+.is-phone .kb-add-card-footer {
+  margin-bottom: 12px;
+}
+
+.kb-add-card-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }

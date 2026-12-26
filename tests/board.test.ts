@@ -995,6 +995,68 @@ describe("Lane title editing", () => {
   });
 });
 
+// ── A board with no lists ───────────────────────────────
+
+describe("A board with no lists", () => {
+  test("says so and how to add one, beside any text the file has, until a list is added", async () => {
+    const { container } = renderBoard({ lanes: [], preamble: ["- [ ] a card under no list"] });
+    expect(container.querySelector(".kb-no-lists")!.textContent).toContain("This board has no lists yet.");
+    expect(container.querySelector(".kb-above-lists")!.textContent).toContain("Text above the lists (1)");
+    await fireEvent.click(container.querySelector(".kb-add-lane-btn")!);
+    expect(container.querySelector(".kb-no-lists")).toBeNull();
+  });
+
+  test("is not said of a board that has lists", () => {
+    expect(renderBoard().container.querySelector(".kb-no-lists")).toBeNull();
+  });
+});
+
+// ── Other text ──────────────────────────────────────────
+
+describe("Other text", () => {
+  const withText = (): Partial<BoardType> => {
+    const board = makeBoard();
+    board.preamble = ["Intro"];
+    board.lanes[0].extra = [{ afterItemId: "i1", lines: ["para", "", "%%", "two", "lines", "%%"] }];
+    return board;
+  };
+  const toggles = (c: HTMLElement) =>
+    [...c.querySelectorAll<HTMLElement>(".kb-other-text > .kb-other-text-toggle")];
+  const bodies = (c: HTMLElement) => [...c.querySelectorAll(".kb-other-text-body")].map((e) => e.textContent);
+
+  test("is a closed line under a list that has some, and nothing under one that has none", async () => {
+    const { container } = renderBoard(withText());
+    expect(toggles(container).map((t) => t.textContent!.trim())).toEqual(["Other text (2)", "Text above the lists (1)"]);
+    expect(bodies(container)).toEqual([]);
+    await fireEvent.click(toggles(container)[0]);
+    expect(bodies(container)).toEqual(["para", "Commenttwo\nlines"]);
+  });
+
+  test("an entry can be removed, and put back by Undo", async () => {
+    const { container, onChange } = renderBoard(withText());
+    await fireEvent.click(toggles(container)[0]);
+    await fireEvent.click(container.querySelector("[aria-label='Remove comment']")!);
+    expect(bodies(container)).toEqual(["para"]);
+    expect(onChange.mock.lastCall![0].lanes[0].extra[0].lines).toEqual(["para"]);
+    expect(container.querySelector(".kb-undo-message")!.textContent).toBe("Comment removed");
+    await fireEvent.click(container.querySelector(".kb-undo-btn")!);
+    expect(bodies(container)).toEqual(["para", "Commenttwo\nlines"]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  test("all of a list's can be removed at once; the text above the lists by itself", async () => {
+    const { container, onChange } = renderBoard(withText());
+    await fireEvent.click(toggles(container)[0]);
+    const all = [...container.querySelectorAll("button")].find((b) => b.textContent === "Remove all")!;
+    await fireEvent.click(all);
+    expect(toggles(container)).toHaveLength(1);
+    await fireEvent.click(toggles(container)[0]);
+    await fireEvent.click(container.querySelector("[aria-label='Remove text']")!);
+    expect(onChange.mock.lastCall![0].preamble).toEqual([]);
+    expect(toggles(container)).toHaveLength(0);
+  });
+});
+
 // ── Undo toast ──────────────────────────────────────────
 
 /** The board's undo toast, once Svelte has drawn it; null when none is shown. */

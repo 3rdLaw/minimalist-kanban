@@ -67,7 +67,7 @@ describe("onload", () => {
       KANBAN_VIEW_TYPE,
       expect.any(Function)
     );
-    expect((plugin as any).addCommand).toHaveBeenCalledTimes(2);
+    expect((plugin as any).addCommand).toHaveBeenCalledTimes(3);
     expect((plugin as any).addSettingTab).toHaveBeenCalled();
   });
 

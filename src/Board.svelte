@@ -1,10 +1,13 @@
 <script>
   import Lane from "./Lane.svelte";
+  import OtherText from "./OtherText.svelte";
+  import { otherText, preambleText, removeOtherText } from "./otherText";
   import { getSortable } from "./sortable";
   const Sortable = getSortable();
   import { Menu, Notice, Platform } from "obsidian";
   import { onDestroy, onMount } from "svelte";
   import { generateId } from "./types";
+  import { insertCard } from "./addCard";
   import { setChecked } from "./parser";
   import { availablePath } from "./paths";
   import { provideEditors } from "./editors";
@@ -115,6 +118,11 @@
    */
   export function commitEdits() {
     for (const editor of [...editors]) editor.commit();
+  }
+
+  /** The "Add card" command, on the board it adds to. */
+  export function addCard(laneId, title) {
+    handleItemAdd({ laneId, title });
   }
 
   /**
@@ -249,16 +257,7 @@
   function handleItemAdd(detail) {
     const lane = board.lanes.find((l) => l.id === detail.laneId);
     if (lane) {
-      const newItem = {
-        id: generateId(),
-        title: detail.title,
-        checked: false,
-      };
-      if (settings.prependCards) {
-        lane.items.unshift(newItem);
-      } else {
-        lane.items.push(newItem);
-      }
+      insertCard(lane, detail.title, settings.prependCards);
       board = board;
       save();
     }
@@ -276,6 +275,19 @@
       }
     }
   }
+
+  // ── Other text ─────────────────────────────────────────
+
+  function handleOtherTextRemove(entries) {
+    const restore = removeOtherText(entries);
+    board = board;
+    save();
+    const what = entries.every((e) => e.comment) ? "Comment" : "Text";
+    showUndoToast(entries.length > 1 ? "Other text removed" : `${what} removed`, restore);
+  }
+
+  $: aboveLists = preambleText(board);
+  $: archiveText = otherText(board.archiveExtra);
 
   // ── Item context menu ──────────────────────────────────
 
@@ -591,9 +603,17 @@
       onItemAdd={handleItemAdd}
       onItemEdit={handleItemEdit}
       onItemShowMenu={handleItemShowMenu}
+      onOtherTextRemove={handleOtherTextRemove}
     />
   {/each}
-  {#if settings.showArchive && board.archive.length > 0}
+  <!-- Shown before the lists, where it is in the file, by its CSS order: an
+       element before them here would shift the positions SortableJS counts. -->
+  {#if aboveLists.length > 0}
+    <div class="kb-above-lists">
+      <OtherText entries={aboveLists} label="Text above the lists" onRemove={handleOtherTextRemove} />
+    </div>
+  {/if}
+  {#if settings.showArchive && (board.archive.length > 0 || archiveText.length > 0)}
     <div class="kb-lane kb-archive-lane">
       <div class="kb-lane-header">
         <svg class="kb-archive-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
@@ -617,9 +637,15 @@
           </div>
         {/each}
       </div>
+      <OtherText entries={archiveText} onRemove={handleOtherTextRemove} />
     </div>
   {/if}
   <div class="kb-add-lane">
+    {#if board.lanes.length === 0}
+      <p class="kb-no-lists">
+        This board has no lists yet. Add one here, or as a <code>## Heading</code> in the Markdown.
+      </p>
+    {/if}
     <button class="kb-add-lane-btn" on:click={addLane}>+ Add List</button>
   </div>
 </div>

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach } from "vitest";
-import { Menu, Notice, Setting } from "obsidian";
+import { Menu, Modal, Notice, Setting } from "obsidian";
 import SortableMock from "./mocks/sortablejs";
 
 // Inject mock before any Svelte component loads. `sortable.ts` reads this off
@@ -19,6 +19,11 @@ if (!HTMLElement.prototype.setCssProps) {
 if (!HTMLElement.prototype.empty) {
   HTMLElement.prototype.empty = function () {
     while (this.firstChild) this.removeChild(this.firstChild);
+  };
+}
+if (!HTMLElement.prototype.setText) {
+  HTMLElement.prototype.setText = function (text: string | DocumentFragment) {
+    this.textContent = String(text);
   };
 }
 if (!HTMLElement.prototype.addClass) {
@@ -79,6 +84,7 @@ for (const [name, tag] of [["createEl", null], ["createDiv", "div"], ["createSpa
 beforeEach(() => {
   SortableMock.instances.length = 0;
   Menu.instances.length = 0;
+  Modal.instances.length = 0;
   Notice.instances.length = 0;
   Setting.instances.length = 0;
 });

@@ -22,7 +22,7 @@ interface AppInternals {
   setBaseFontSize?(px: number): void;
   vault: { getConfig(key: string): unknown; setConfig(key: string, value: unknown): void };
   plugins: {
-    plugins: Record<string, { settings: Record<string, unknown>; saveSettings(): Promise<void> }>;
+    plugins: Record<string, { settings: Record<string, unknown>; saveSettings(): Promise<void>; addCardDraft?: string }>;
   };
   /** The settings window. Its tab's DOM is reached through these objects. */
   setting: {
@@ -33,6 +33,7 @@ interface AppInternals {
     containerEl: HTMLElement;
   };
   commands: {
+    executeCommandById(id: string): boolean;
     commands: Record<string, { id: string; name: string; checkCallback?(checking: boolean): boolean | void }>;
   };
 }
@@ -515,6 +516,10 @@ function resetUiState(): void {
       document.querySelectorAll<HTMLElement>(".kb-draft-dismiss").forEach((b) => b.click());
       // Obsidian's context menu is appended to body and survives a failed click
       document.querySelectorAll(".menu").forEach((m) => m.remove());
+      // A dialog a failed test left open, and the text it would keep.
+      document.querySelectorAll<HTMLElement>(".modal-container .modal-bg").forEach((bg) => bg.click());
+      const plugin = (app as unknown as AppInternals).plugins.plugins["minimalist-kanban"];
+      if (plugin) plugin.addCardDraft = "";
     });
   } catch { /* best effort — never mask the real failure */ }
 }
@@ -2659,7 +2664,7 @@ test("commands: the plugin's commands, and create-board makes and opens a board"
     Object.keys((app as unknown as AppInternals).commands.commands)
       .filter((id) => id.startsWith("minimalist-kanban:")).sort());
   // A command added without a test here fails this on purpose.
-  assert.deepEqual(ids, ["minimalist-kanban:create-kanban-board", "minimalist-kanban:toggle-kanban-view"]);
+  assert.deepEqual(ids, ["minimalist-kanban:add-card", "minimalist-kanban:create-kanban-board", "minimalist-kanban:toggle-kanban-view"]);
 
   // The toggle is offered on a board and not on a plain note (its round
   // trip has its own test). Asked without running it.
@@ -3205,7 +3210,12 @@ test("Obsidian reads fences and inline code in a plain note as the board does", 
 });
 
 /** Fails unless Obsidian indexes in each case's note the list items the parser makes cards of. */
-function assertSameListItems(base: string, cases: Record<string, string[]>) {
+function assertSameListItems(
+  base: string,
+  cases: Record<string, string[]>,
+  ofItem = (s: string) => /[-*+]\s+(?:\[[^\]]\]\s+)?(\S+)/.exec(s)?.[1] ?? s,
+  ofCard = (title: string) => title.split(/\s/)[0]
+) {
   const files = Object.entries(cases).map(([name, body], n) => {
     const path = `${base} ${n}.md`;
     createdPaths.add(path);
@@ -3226,17 +3236,231 @@ function assertSameListItems(base: string, cases: Record<string, string[]>) {
     (all) => all.every((items) => items !== null),
     8000
   );
-  const word = (s: string) => /[-*+]\s+(?:\[[^\]]\]\s+)?(\S+)/.exec(s)?.[1] ?? s;
   const mismatches: string[] = [];
   files.forEach((f, n) => {
-    const obsidian = indexed[n]!.map(word);
-    const board = parseBoard(f.content).lanes.flatMap((l) => l.items.map((i) => i.title.split(/\s/)[0]));
+    const obsidian = indexed[n]!.map(ofItem);
+    const board = parseBoard(f.content).lanes.flatMap((l) => l.items.map((i) => ofCard(i.title)));
     if (JSON.stringify(obsidian) !== JSON.stringify(board)) {
       mismatches.push(`${f.name}: Obsidian ${JSON.stringify(obsidian)}, board ${JSON.stringify(board)}`);
     }
   });
   assert.deepEqual(mismatches, [], `Obsidian and the parser disagree:\n  ${mismatches.join("\n  ")}`);
 }
+
+/**
+ * What belongs to a list item, where the text is not indented as the board
+ * writes it: the whole of each item Obsidian indexes against the whole of each
+ * card. Left out are lines the board keeps out of a card on purpose
+ * (continuesCard in src/parser.ts): a comment on a line of its own; a numbered
+ * line, which is a list item of its own; and a quote, a table, HTML and text
+ * after a code block, which Obsidian's index counts to the item although in
+ * CommonMark each ends it.
+ */
+const CARD_TEXT_CASES: Record<string, string[]> = {
+  "unindented line": ["- a", "more", "- b"],
+  "two unindented lines": ["- a", "more", " and more", "- b"],
+  "no space after the dash": ["- a", "-more", "- b"],
+  "after a blank line": ["- a", "", "more", "", "- b"],
+  "indented after a blank line": ["- a", "", "  more", "- b"],
+  "indented after two blank lines": ["- a", "", "", "  more", "  still", "- b"],
+  "indented by a tab after a blank line": ["- a", "", "\tmore", "- b"],
+  "unindented after an indented paragraph": ["- a", "", "  more", "still", "- b"],
+  "heading": ["- a", "### more", "- b"],
+  "rule": ["- a", "---", "- b"],
+  "rule of asterisks": ["- a", "***", "- b"],
+  "code": ["- a", "```", "more", "```", "- b"],
+  "link": ["- a", "<https://example.com>", "- b"],
+  "plus": ["+ a", "+ b"],
+};
+
+test("Obsidian takes the same text into a list item as the board into a card", () => {
+  const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+  assertSameListItems(
+    "E2E Card Text Case",
+    CARD_TEXT_CASES,
+    (item) => JSON.stringify(lines(item.replace(/^[-*+]\s+/, ""))),
+    (title) => JSON.stringify(lines(title))
+  );
+});
+
+// ── Other text ──────────────────────────────────────────
+
+test("other text: what is not a card is shown under its list, and can be removed and put back", () => {
+  const content = KANBAN_CONTENT.replace(
+    "## In Progress",
+    // createNote takes line breaks escaped, as KANBAN_CONTENT has them.
+    "%%\\nnot a card\\n- [ ] nor this\\n%%\\n\\nA paragraph.\\n\\n## In Progress"
+  );
+  createNote(TEST_FILE, content);
+  showInHostLeaf(TEST_PATH);
+  waitForDom(".kb-lane", "3", 8000);
+  const state = () => evalFn(() => ({
+    toggles: [...document.querySelectorAll(".kb-other-text > .kb-other-text-toggle")].map((e) => e.textContent!.trim()),
+    entries: [...document.querySelectorAll(".kb-other-text-body")].map((e) => e.textContent),
+    toast: document.querySelector(".kb-undo-message")?.textContent ?? null,
+  }));
+  const click = (sel: string) => evalFn((q: string) => document.querySelector<HTMLElement>(q)!.click(), sel);
+  assert.deepEqual(state().toggles, ["Other text (2)"]);
+  click(".kb-other-text-toggle");
+  waitUntil(state, (st) => st.entries.length === 2, 3000);
+  assert.deepEqual(state().entries, ["Commentnot a card\n- [ ] nor this", "A paragraph."]);
+
+  // It opens inside the list, over nothing.
+  const boxes = evalFn(() => {
+    const box = (q: string) => { const b = document.querySelector(q)!.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
+    return { items: box(".kb-lane-items"), text: box(".kb-other-text"), footer: box(".kb-lane-footer"), lane: box(".kb-lane") };
+  });
+  assert.ok(
+    boxes.items.bottom <= boxes.text.top + 1 && boxes.text.bottom <= boxes.footer.top + 1 && boxes.footer.bottom <= boxes.lane.bottom + 1,
+    JSON.stringify(boxes)
+  );
+
+  click("[aria-label='Remove comment']");
+  waitUntil(state, (st) => st.entries.length === 1 && st.toast === "Comment removed", 3000);
+  const removed = waitForFile((c) => !c.includes("not a card"));
+  assert.ok(removed.includes("A paragraph.") && !removed.includes("%%"), removed);
+  click(".kb-undo-btn");
+  waitForFile((c) => c.includes("%%\nnot a card\n- [ ] nor this\n%%\n\nA paragraph.\n\n## In Progress"));
+});
+
+// ── Add card ────────────────────────────────────────────
+
+const ADD_CARD_NOTE = "E2E Add Card Note";
+
+function openAddCard(): void {
+  evalFn((id: string) => (app as unknown as AppInternals).commands.executeCommandById(`${id}:add-card`), PLUGIN_ID);
+  waitUntil(addCardState, (st) => st !== null && st.list !== "…", 5000);
+}
+
+function addCardState() {
+  return evalFn(() => {
+    const dialog = document.querySelector(".kb-add-card");
+    if (!dialog) return null;
+    const box = dialog.querySelector("textarea")!;
+    return {
+      list: dialog.querySelector(".kb-add-card-list")!.textContent,
+      text: box.value,
+      focused: document.activeElement === box,
+      error: dialog.querySelector(".kb-add-card-error")!.textContent,
+    };
+  });
+}
+
+function pressInAddCard(key: string): void {
+  evalFn((k: string) => {
+    document.querySelector(".kb-add-card textarea")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }));
+  }, key);
+}
+
+/** Picks "<board> › <list>" in the dialog's list picker. */
+function pickList(label: string): void {
+  evalFn(() => document.querySelector<HTMLElement>(".kb-add-card-list")!.click());
+  waitUntil(
+    () => evalFn((l: string) => {
+      const row = [...document.querySelectorAll<HTMLElement>(".prompt .suggestion-item")].find((e) => e.textContent === l);
+      row?.click();
+      return !!row;
+    }, label),
+    (clicked) => clicked,
+    3000
+  );
+  waitUntil(addCardState, (st) => st?.list === label && st.focused, 3000);
+}
+
+test("add card: from a note, to a board that is not open; the note stays in front", () => {
+  createNote(TEST_FILE, KANBAN_CONTENT);
+  createNote(ADD_CARD_NOTE, "A note.");
+  showInHostLeaf(`${ADD_CARD_NOTE}.md`);
+  openAddCard();
+  assert.equal(addCardState()!.focused, true, "the text box should have the focus");
+  pickList(`${TEST_FILE} › In Progress`);
+  typeInto(".kb-add-card textarea", "From a note\nwith a second line");
+  pressInAddCard("Enter");
+  waitUntil(addCardState, (st) => st === null, 5000);
+  const saved = waitForFile((c) => c.includes("From a note"));
+  const cards = parseBoard(saved).lanes.find((l) => l.title === "In Progress")!.items.map((i) => i.title);
+  assert.equal(cards[cards.length - 1], "From a note\nwith a second line", saved);
+  assert.equal(evalFn(() => app.workspace.getActiveFile()?.path ?? null)?.includes(TEST_FILE), false, "the board was opened");
+
+  // The next time it starts on that list, and with no text.
+  openAddCard();
+  const next = addCardState()!;
+  assert.deepEqual([next.list, next.text], [`${TEST_FILE} › In Progress`, ""]);
+});
+
+test("add card: on the open board it keeps an unsaved change and the text being typed", () => {
+  createBoard();
+  typeInto(".kb-add-item-input", "just added");
+  evalFn(() => {
+    document.querySelector(".kb-add-item-input")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  typeInto(".kb-add-item-input", "half typed");
+  openAddCard();
+  pickList(`${TEST_FILE} › Done`);
+  typeInto(".kb-add-card textarea", "from the dialog");
+  pressInAddCard("Enter");
+  waitUntil(addCardState, (st) => st === null, 5000);
+  const saved = waitForFile((c) => c.includes("from the dialog"));
+  assert.ok(saved.includes("just added"), `the board's unsaved change was lost:\n${saved}`);
+  assert.equal(evalFn(() => document.querySelector<HTMLTextAreaElement>(".kb-add-item-input")!.value), "half typed");
+  // Nothing written later puts an older board back.
+  waitUntil(() => evalFn(() => document.querySelector(".kb-board")!.textContent!.includes("from the dialog")), Boolean, 3000);
+});
+
+test("add card: a board open as Markdown keeps what was just typed in it", () => {
+  createBoard();
+  cli('command id="minimalist-kanban:toggle-kanban-view"');
+  waitUntil(toggleActionState, (st) => st.type === "markdown", 5000);
+  evalFn((path: string) => {
+    const leaf = app.workspace.getLeavesOfType("markdown").find((l) => (l.view as MarkdownView).file?.path === path)!;
+    const editor = (leaf.view as MarkdownView).editor;
+    editor.replaceRange("\n- [ ] typed in the editor", { line: editor.lastLine(), ch: editor.getLine(editor.lastLine()).length });
+  }, TEST_PATH);
+  openAddCard();
+  pickList(`${TEST_FILE} › To Do`);
+  typeInto(".kb-add-card textarea", "from the dialog");
+  pressInAddCard("Enter");
+  waitUntil(addCardState, (st) => st === null, 5000);
+  const saved = waitForFile((c) => c.includes("from the dialog"));
+  assert.ok(saved.includes("- [ ] typed in the editor"), saved);
+  // The editor has taken the change, so its next save keeps the card.
+  waitUntil(() => evalFn((path: string) => {
+    const leaf = app.workspace.getLeavesOfType("markdown").find((l) => (l.view as MarkdownView).file?.path === path)!;
+    const text = (leaf.view as MarkdownView).editor.getValue();
+    return text.includes("from the dialog") && text.includes("typed in the editor");
+  }, TEST_PATH), Boolean, 5000);
+  cli('command id="minimalist-kanban:toggle-kanban-view"');
+  waitForDom(".kb-lane", "3", 8000);
+});
+
+test("add card: link suggestions show above the dialog, and Escape closes them before it; the text is kept", () => {
+  createBoard();
+  ensureLinkTarget();
+  openAddCard();
+  evalFn(() => {
+    const box = document.querySelector<HTMLTextAreaElement>(".kb-add-card textarea")!;
+    box.value = "see [[";
+    box.setSelectionRange(6, 6);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const onTop = () => evalFn(() => {
+    const popup = document.querySelector(".kb-link-suggest.is-active");
+    if (!popup) return "none";
+    const b = popup.getBoundingClientRect();
+    return popup.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 10)) ? "on top" : "covered";
+  });
+  waitUntil(onTop, (st) => st !== "none", 3000);
+  assert.equal(onTop(), "on top");
+  pressInAddCard("Escape");
+  waitUntil(onTop, (st) => st === "none", 3000);
+  assert.equal(addCardState()?.text, "see [[", "Escape closed the dialog with the suggestions");
+  pressInAddCard("Escape");
+  waitUntil(addCardState, (st) => st === null, 3000);
+  openAddCard();
+  assert.equal(addCardState()!.text, "see [[");
+});
 
 // ── Cleanup ─────────────────────────────────────────────
 

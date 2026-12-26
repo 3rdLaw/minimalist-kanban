@@ -4,12 +4,38 @@ import { KanbanView, KANBAN_VIEW_TYPE } from "./KanbanView";
 import { KBSettingTab, DEFAULT_SETTINGS } from "./settings";
 import { availablePath } from "./paths";
 import type { KBSettings } from "./settings";
+import { AddCardModal } from "./AddCardModal";
+import { addCardToMarkdown, listTargets, rememberList } from "./addCard";
+import type { LastLists, ListTarget } from "./addCard";
+import { parseBoard } from "./parser";
+
+const LAST_LISTS_KEY = "minimalist-kanban-last-lists";
+
+/**
+ * Parts of Obsidian that are not in the typings for `minAppVersion`, so each is
+ * used only if it is there.
+ */
+interface OptionalApp {
+  /** Public from 1.8.7. Kept on the device, per vault, and not synced. */
+  loadLocalStorage?(key: string): unknown;
+  saveLocalStorage?(key: string, data: unknown): void;
+  /**
+   * The menu of the app's icon on the phone's home screen. Internal; the
+   * daily note's entry there is made with it. Null on desktop.
+   */
+  mobileQuickActions?: {
+    registerQuickAction?(id: string, action: { title: string; iconName: string; callback: () => void }): void;
+    unregisterQuickAction?(id: string): void;
+  } | null;
+}
 
 export default class KanbanBoardPlugin extends Plugin {
   settings: KBSettings = { ...DEFAULT_SETTINGS };
   private bypassRedirectLeaves = new WeakSet<WorkspaceLeaf>();
   /** Most recent intercepted setViewState request per leaf; see patchSetViewState. */
   private redirectSeq = new WeakMap<WorkspaceLeaf, number>();
+  /** Text left in the "Add card" dialog when it was closed without adding it. */
+  addCardDraft = "";
 
   async onload() {
     await this.loadSettings();
@@ -45,6 +71,13 @@ export default class KanbanBoardPlugin extends Plugin {
         return false;
       },
     });
+
+    this.addCommand({
+      id: "add-card",
+      name: "Add card",
+      callback: () => this.openAddCard(),
+    });
+    this.addHomeScreenAction();
 
     this.patchSetViewState();
     // Android may kill an app in the background at any time, and a change
@@ -102,6 +135,90 @@ export default class KanbanBoardPlugin extends Plugin {
     for (const leaf of this.app.workspace.getLeavesOfType(KANBAN_VIEW_TYPE)) {
       if (leaf.view instanceof KanbanView) void leaf.view.saveNow();
     }
+  }
+
+  private get optionalApp(): OptionalApp {
+    return this.app;
+  }
+
+  private openAddCard() {
+    new AddCardModal(this.app, this).open();
+  }
+
+  /** "Add card" in the menu a long press on Obsidian's icon opens. */
+  private addHomeScreenAction() {
+    const id = "minimalist-kanban-add-card";
+    const actions = this.optionalApp.mobileQuickActions;
+    if (typeof actions?.registerQuickAction !== "function") return;
+    try {
+      actions.registerQuickAction(id, {
+        title: "Add card",
+        iconName: "plus",
+        // Chosen while Obsidian was closed, it can come before the workspace.
+        callback: () => this.app.workspace.onLayoutReady(() => this.openAddCard()),
+      });
+      this.register(() => {
+        // Under desktop's mobile emulation there is no app to take it out of,
+        // and this throws, which would leave the plugin half unloaded.
+        try {
+          actions.unregisterQuickAction?.(id);
+        } catch { /* nothing was registered */ }
+      });
+    } catch (err) {
+      console.warn("Minimalist Kanban: no home screen action", err);
+    }
+  }
+
+  lastLists(): LastLists {
+    const saved = this.optionalApp.loadLocalStorage?.(LAST_LISTS_KEY);
+    return saved && typeof saved === "object" ? saved : {};
+  }
+
+  private openBoards(path: string): KanbanView[] {
+    return this.app.workspace
+      .getLeavesOfType(KANBAN_VIEW_TYPE)
+      .map((leaf) => leaf.view)
+      .filter((view): view is KanbanView => view instanceof KanbanView && view.file?.path === path);
+  }
+
+  /** Every list of every board in the vault; an open board's as it is on screen. */
+  async boardLists(): Promise<ListTarget[]> {
+    const files = this.app.vault
+      .getMarkdownFiles()
+      .filter((file) => this.isKanbanFileSync(file.path))
+      .sort((a, b) => a.path.localeCompare(b.path));
+    return listTargets(
+      await Promise.all(
+        files.map(async (file) => ({
+          path: file.path,
+          board: this.openBoards(file.path)[0]?.board ?? parseBoard(await this.app.vault.cachedRead(file)),
+        }))
+      )
+    );
+  }
+
+  /**
+   * Adds a card to a list and saves it. An open board can have changes that
+   * are not in the file yet (requestSave() waits 2s), so the card goes through
+   * the board; the same goes for an editor with the file open, which is saved
+   * first. Throws if the list is gone or the file cannot be written.
+   */
+  async addCard(target: ListTarget, title: string) {
+    const views = this.openBoards(target.path);
+    const view = views.find((v) => v.hasUnsavedChange) ?? views[0];
+    if (view) {
+      await view.addCard(target, title);
+    } else {
+      const file = this.app.vault.getAbstractFileByPath(target.path);
+      if (!(file instanceof TFile)) throw new Error(`${target.path} no longer exists.`);
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        if (leaf.view instanceof MarkdownView && leaf.view.file?.path === file.path) await leaf.view.save();
+      }
+      await this.app.vault.process(file, (markdown) =>
+        addCardToMarkdown(markdown, target, title, this.settings.prependCards)
+      );
+    }
+    this.optionalApp.saveLocalStorage?.(LAST_LISTS_KEY, rememberList(this.lastLists(), target));
   }
 
   private patchSetViewState() {

@@ -79,6 +79,39 @@ export class Notice {
   }
 }
 
+// ── Modal ─────────────────────────────────────────────────
+
+export class Modal {
+  static instances: Modal[] = [];
+  app: any;
+  modalEl = document.createElement("div");
+  titleEl = this.modalEl.createDiv();
+  contentEl = this.modalEl.createDiv();
+
+  constructor(app: any) {
+    this.app = app;
+    Modal.instances.push(this);
+  }
+
+  open() {
+    document.body.appendChild(this.modalEl);
+    this.onOpen();
+  }
+  close() {
+    this.modalEl.remove();
+    this.onClose();
+  }
+  onOpen() {}
+  onClose() {}
+}
+
+export class FuzzySuggestModal<T> extends Modal {
+  setPlaceholder(_text: string) {}
+  getItems(): T[] { return []; }
+  getItemText(_item: T): string { return ""; }
+  onChooseItem(_item: T, _evt?: unknown) {}
+}
+
 // ── Minimal stubs for types used in imports ───────────────
 
 export class TFile {

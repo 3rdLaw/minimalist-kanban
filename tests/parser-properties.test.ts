@@ -111,7 +111,8 @@ const CORPUS: {
     name: "tab-indented code block after a blank line",
     markdown: doc("## Todo", "- [ ] card", "", "\t## tab indented", "\t- not a card"),
     lanes: ["Todo"], items: [1], archive: 0,
-    verbatim: ["\t## tab indented", "\t- not a card"],
+    // The card's text, so written with the board's own indentation.
+    verbatim: ["  ## tab indented", "  - not a card"],
   },
   {
     name: "indented thematic break before an Archive heading",

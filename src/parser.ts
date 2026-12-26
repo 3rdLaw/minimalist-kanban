@@ -79,9 +79,9 @@ function opensComment(trimmed: string): string | null {
 }
 
 /** A list item as the board reads one: a card, with or without a task box. */
-const LIST_ITEM = /^[-*]\s+(?:\[([^[\]])\]\s+)?(\S.*)/;
+const LIST_ITEM = /^[-*+]\s+(?:\[([^[\]])\]\s+)?(\S.*)/;
 /** A task box with no text: a list item, but not a card. */
-const BARE_TASK = /^[-*]\s+\[[^[\]]\]\s*$/;
+const BARE_TASK = /^[-*+]\s+\[[^[\]]\]\s*$/;
 
 /** The width of a line's indentation, counting a tab to the next stop of 4. */
 function indentColumns(line: string): number {
@@ -121,6 +121,12 @@ interface ListItem {
   blank: boolean;
 }
 
+/** See `paused` in parseBoard. */
+interface PausedCard {
+  item: Item | null;
+  blanks: number;
+}
+
 /** Whether a line starts a block of its own, which ends a list item's lazy text. */
 function startsBlock(line: string, trimmed: string): boolean {
   return (
@@ -129,6 +135,61 @@ function startsBlock(line: string, trimmed: string): boolean {
       OPENS_PERCENT_COMMENT.test(trimmed) ||
       /^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>)/.test(trimmed))
   );
+}
+
+/** A thematic break of `*` or `_`, or a line only of the characters that would
+ * make the text above it a heading (`===`, `--`) or a table (`--|--`). */
+const RULE_OR_UNDERLINE = /^(?:(?:\*\s*){3,}|(?:_\s*){3,}|[=\-|:\s]+)$/;
+/** The second row of a table, which makes the line above it the first. */
+const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+/** An HTML tag, comment or declaration, but not a link such as `<https://...>`. */
+const HTML_BLOCK = /^<(?:[!?]|\/?[a-zA-Z][\w-]*(?:[\s/>]|$))/;
+
+/**
+ * Whether an unindented line straight after a card is more of the card's
+ * text, as Markdown reads it (a "lazy continuation line"). Only a paragraph
+ * can be continued like that, so not after a code block, a table row, a
+ * heading or a rule in the card; and only by a line that starts nothing of
+ * its own. A comment on a line of its own is not taken: it would be hidden in
+ * the card, where among the list's other text it can be seen. Nor is a line
+ * that would mean something else once indented under the card.
+ */
+function continuesCard(item: Item, line: string, trimmed: string, next = ""): boolean {
+  if (
+    startsBlock(line, trimmed) ||
+    trimmed.startsWith("%%") ||
+    trimmed.startsWith("-->") ||
+    trimmed.startsWith("|") ||
+    (trimmed.includes("|") && TABLE_DELIMITER.test(next)) ||
+    RULE_OR_UNDERLINE.test(trimmed) ||
+    HTML_BLOCK.test(trimmed)
+  ) {
+    return false;
+  }
+  let fence: Fence | null = null;
+  let last = "";
+  for (const titleLine of item.title.split("\n")) {
+    last = titleLine.trim();
+    const run = fenceRun(last);
+    if (fence) {
+      if (run && closesFence(fence, run)) {
+        fence = null;
+        last = "";
+      }
+    } else if (run) fence = run.fence;
+  }
+  return (
+    !fence && last !== "" && !/^(?:\||#{1,6}\s)/.test(last) && !RULE_OR_UNDERLINE.test(last)
+  );
+}
+
+/**
+ * An indented code block written with tabs, after a card with no list in it.
+ * The board takes a tab off and writes two spaces, which would leave too
+ * little indentation for it to stay code, so it is not made card text.
+ */
+function isTabbedCode(item: Item, line: string): boolean {
+  return /^\t\s/.test(line) && !/^\s*(?:[-*+]|\d{1,9}[.)])\s/m.test(item.title);
 }
 
 /**
@@ -179,8 +240,14 @@ export function parseBoard(markdown: string): Board {
   let commentCloser: string | null = null;
   /** The list item a `%%` comment opening now would belong to. */
   let listItem: ListItem | null = null;
+  /**
+   * The card that only blank lines have followed so far, and how many: text
+   * indented under it after them is still the card's.
+   */
+  const paused: PausedCard = { item: null, blanks: 0 };
 
   const pushExtra = (line: string) => {
+    if (line.trim() !== "") paused.item = null;
     const extra = inArchive ? archiveExtra : currentLane?.extra;
     if (extra) {
       const afterItemId = lastItem?.id;
@@ -315,12 +382,14 @@ export function parseBoard(markdown: string): Board {
       currentItem = null;
       listItem = null;
       lastItem = null;
+      paused.item = null;
       continue;
     }
 
     // Lane headings
     if (structural && trimmed.startsWith("## ")) {
       currentItem = null;
+      paused.item = null;
       listItem = null;
       if (inArchive && awaitingArchiveHeading && ARCHIVE_HEADING.test(trimmed)) {
         // Consume only the archive marker. Any later headings are user content.
@@ -370,6 +439,7 @@ export function parseBoard(markdown: string): Board {
       else currentLane!.items.push(newItem);
       currentItem = newItem;
       lastItem = newItem;
+      paused.item = null;
       continue;
     }
 
@@ -389,7 +459,41 @@ export function parseBoard(markdown: string): Board {
           preamble.push(line);
         }
       }
+      if (currentItem) {
+        paused.item = currentItem;
+        paused.blanks = 0;
+      }
+      paused.blanks++;
       currentItem = null;
+      continue;
+    }
+
+    // Text straight under a card, without the indentation the board writes.
+    if (currentItem && continuesCard(currentItem, line, trimmed, lines[i + 1])) {
+      currentItem.title += "\n" + line.trimStart();
+      continue;
+    }
+
+    // Text indented under a card after blank lines: a further paragraph of
+    // it. This comes last, so a card, a list or an archive marker written with
+    // two or three spaces is still read as one. The blank lines were kept as
+    // opaque content when they were read; they are the card's now.
+    const resumed = paused.item;
+    if (
+      resumed &&
+      /^(?:\t|\s{2,})/.test(line) &&
+      !isTabbedCode(resumed, line) &&
+      !trimmed.startsWith("%%") &&
+      !trimmed.startsWith("<!--")
+    ) {
+      const { blanks } = paused;
+      const extra = inArchive ? archiveExtra : currentLane!.extra!;
+      const block = extra[extra.length - 1];
+      block.lines.splice(block.lines.length - blanks);
+      if (block.lines.length === 0) extra.pop();
+      resumed.title += "\n".repeat(blanks + 1) + (line.startsWith("\t") ? line.slice(1) : line.slice(2));
+      currentItem = resumed;
+      paused.item = null;
       continue;
     }
 
