@@ -2,9 +2,10 @@ import { Plugin, WorkspaceLeaf, TFile, MarkdownView, ViewState } from "obsidian"
 import { around } from "monkey-around";
 import { KanbanView, KANBAN_VIEW_TYPE } from "./KanbanView";
 import { KBSettingTab, DEFAULT_SETTINGS } from "./settings";
-import { availablePath } from "./paths";
+import { DEFAULT_BOARD_NAME, availablePath } from "./paths";
 import type { KBSettings } from "./settings";
 import { AddCardModal } from "./AddCardModal";
+import { NewBoardModal } from "./NewBoardModal";
 import { addCardToMarkdown, listTargets, rememberList } from "./addCard";
 import type { LastLists, ListTarget } from "./addCard";
 import { parseBoard } from "./parser";
@@ -52,7 +53,7 @@ export default class KanbanBoardPlugin extends Plugin {
     this.addCommand({
       id: "create-kanban-board",
       name: "Create new kanban board",
-      callback: () => { void this.createNewBoard(); },
+      callback: () => this.openNewBoard(),
     });
 
     this.addCommand({
@@ -394,20 +395,20 @@ export default class KanbanBoardPlugin extends Plugin {
     }
   }
 
-  async createNewBoard() {
+  /** Asks for a name and a folder first; see NewBoardModal. */
+  private openNewBoard() {
+    // The user's "default location for new notes" setting.
+    const { path } = this.app.fileManager.getNewFileParent("");
+    new NewBoardModal(this.app, path === "/" ? "" : path, (folder, name) =>
+      this.createNewBoard(folder, name)
+    ).open();
+  }
+
+  private async createNewBoard(folder: string, name: string) {
     const content =
       "---\nkanban-plugin: board\n---\n\n## To Do\n\n## In Progress\n\n## Done\n";
-
-    // Respect the user's "default location for new notes" setting
-    const folder = this.app.fileManager.getNewFileParent("");
-    const name = availablePath(
-      this.app.vault,
-      folder.path === "/" ? "" : folder.path,
-      "Kanban Board"
-    );
-
-    const file = await this.app.vault.create(name, content);
-    const leaf = this.app.workspace.getLeaf(false);
-    await leaf.openFile(file);
+    const path = availablePath(this.app.vault, folder, name || DEFAULT_BOARD_NAME);
+    const file = await this.app.vault.create(path, content);
+    await this.app.workspace.getLeaf(false).openFile(file);
   }
 }

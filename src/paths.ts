@@ -17,3 +17,19 @@ export function availablePath(vault: Vault, folder: string, name: string): strin
   while (taken.has(pathFor(n).toLowerCase()) || vault.getAbstractFileByPath(pathFor(n))) n++;
   return pathFor(n);
 }
+
+/** What a new board is called when it is given no name. */
+export const DEFAULT_BOARD_NAME = "Kanban Board";
+
+/**
+ * Why a new board cannot have this name, or null. An empty name is fine: the
+ * board gets the default one, numbered if that is taken.
+ */
+export function boardNameProblem(vault: Vault, folder: string, name: string): string | null {
+  if (!name) return null;
+  // What Obsidian refuses, and what some systems it syncs to do or links cannot hold.
+  if (/[\\/:*?"<>|#^[\]]/.test(name)) return 'A name cannot contain any of \\ / : * ? " < > | # ^ [ ]';
+  if (name.startsWith(".")) return "A name cannot start with a dot: Obsidian would not show the file.";
+  const path = folder ? `${folder}/${name}.md` : `${name}.md`;
+  return availablePath(vault, folder, name) === path ? null : `There is already a file called "${name}" there.`;
+}

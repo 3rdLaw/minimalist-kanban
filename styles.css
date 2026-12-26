@@ -659,18 +659,21 @@
   display: block;
 }
 
-/* "Add card" dialog */
+/* "Add card" and "New kanban board" dialogs */
 
-.kb-add-card-text {
+.kb-dialog-text {
   display: block;
   width: 100%;
+}
+
+textarea.kb-dialog-text {
   max-height: 40vh;
   resize: none;
   field-sizing: content;
   min-height: 4.5em;
 }
 
-.kb-add-card-row {
+.kb-dialog-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -678,11 +681,11 @@
   color: var(--text-muted);
 }
 
-.kb-add-card-row > span {
+.kb-dialog-row > span {
   flex-shrink: 0;
 }
 
-.kb-add-card .kb-add-card-list {
+.kb-dialog-row .kb-dialog-choice {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -690,21 +693,21 @@
   white-space: nowrap;
 }
 
-.kb-add-card-error {
+.kb-dialog-error {
   margin-top: 8px;
   color: var(--text-error);
 }
 
-.kb-add-card-error:empty {
+.kb-dialog-error:empty {
   display: none;
 }
 
 /* Obsidian lets the keyboard cover a phone dialog's bottom padding. */
-.is-phone .kb-add-card-footer {
+.is-phone .kb-dialog-footer {
   margin-bottom: 12px;
 }
 
-.kb-add-card-footer {
+.kb-dialog-footer {
   display: flex;
   justify-content: flex-end;
   margin-top: 12px;

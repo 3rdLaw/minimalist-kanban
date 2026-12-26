@@ -47,11 +47,11 @@ function dialog(): Promise<Dialog | null> {
     const box = el.querySelector("textarea")!;
     const keyboard = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--keyboard-height") || "0");
     return {
-      list: el.querySelector(".kb-add-card-list")!.textContent ?? "",
+      list: el.querySelector(".kb-dialog-choice")!.textContent ?? "",
       text: box.value,
       focused: document.activeElement === box,
       box: rect("textarea"),
-      listButton: rect(".kb-add-card-list"),
+      listButton: rect(".kb-dialog-choice"),
       add: rect(".mod-cta"),
       bottom: window.innerHeight - keyboard,
       keyboard,
@@ -192,6 +192,36 @@ describe("Add card on Android", function () {
     await pressKey(KEYCODE.ENTER);
     await until((x) => x === null, "Enter did not add the card");
     await waitForFile(BOARD, (t) => t.includes("- [ ] see [[Proj x"), "card never saved");
+  });
+
+  it("New kanban board: its name, folder and Create button are above the keyboard, and a tap creates it", async function () {
+    await obsidianPage.openFile(NOTE);
+    await browser.executeObsidianCommand("minimalist-kanban:create-kanban-board");
+    const rects = () => browser.execute(() =>
+      [".kb-new-board input", ".kb-new-board .kb-dialog-choice", ".kb-new-board .mod-cta"].map((sel) => {
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        return r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null;
+      }));
+    await browser.waitUntil(async () => (await rects())[0] !== null, { timeout: 10_000, timeoutMsg: "the dialog did not open" });
+    if (!(await browser.isKeyboardShown())) await tap(centre((await rects())[0]!));
+    let last = "";
+    let bottom = 0;
+    await browser.waitUntil(
+      async () => {
+        const was = last;
+        bottom = await browser.execute(() =>
+          window.innerHeight - parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--keyboard-height") || "0"));
+        last = JSON.stringify([bottom, await rects()]);
+        return last === was && (await browser.isKeyboardShown());
+      },
+      { timeout: 15_000, interval: 400, timeoutMsg: "the dialog never settled above a keyboard" },
+    );
+    await screenshot("new-board-dialog");
+    const now = await rects();
+    for (const r of now) assert.ok(r!.top >= 0 && r!.bottom <= bottom, `under the keyboard (${bottom}): ${JSON.stringify(now)}`);
+    await browser.keys("Phone board");
+    await tap(centre(now[2]!));
+    await waitForFile("Phone board.md", (t) => t.includes("kanban-plugin: board"), "the board was not created");
   });
 
   it("opens from the menu of Obsidian's icon on the home screen", async function () {

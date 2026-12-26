@@ -2731,6 +2731,7 @@ test("commands: the plugin's commands, and create-board makes and opens a board"
   const snap = leafSnapshot();
   try {
     cli('command id="minimalist-kanban:create-kanban-board"');
+    submitNewBoard("");
     const content = waitFor(`read path="${expected}"`, (c) => !c.startsWith("Error:"), 8000);
     assert.equal(content, "---\nkanban-plugin: board\n---\n\n## To Do\n\n## In Progress\n\n## Done");
     // Opened as a board, in the current leaf.
@@ -2740,6 +2741,68 @@ test("commands: the plugin's commands, and create-board makes and opens a board"
     assert.deepEqual(laneMap(), ["To Do: ", "In Progress: ", "Done: "]);
   } finally {
     restoreLeaves(snap);
+  }
+});
+
+/** Fills in the new board dialog's name, once it is open, and presses Enter. */
+function submitNewBoard(name: string): void {
+  waitUntil(() => evalFn(() => !!document.querySelector(".kb-new-board input")), Boolean, 3000);
+  evalFn((n: string) => {
+    const input = document.querySelector<HTMLInputElement>(".kb-new-board input")!;
+    input.value = n;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  }, name);
+}
+
+test("create-board: a name and a folder can be given; a name that is taken is refused", () => {
+  const FOLDER = "E2E Boards";
+  const PATH = `${FOLDER}/Roadmap.md`;
+  evalFn((f: string) => { void app.vault.createFolder(f); }, FOLDER);
+  waitUntil(() => evalFn((f: string) => !!app.vault.getAbstractFileByPath(f), FOLDER), Boolean, 3000);
+  const snap = leafSnapshot();
+  const inFolder = () => {
+    cli('command id="minimalist-kanban:create-kanban-board"');
+    waitUntil(() => evalFn(() => !!document.querySelector(".kb-new-board input")), Boolean, 3000);
+    evalFn(() => document.querySelector<HTMLElement>(".kb-new-board .kb-dialog-choice")!.click());
+    waitUntil(
+      () => evalFn((f: string) => {
+        const row = [...document.querySelectorAll<HTMLElement>(".prompt .suggestion-item")].find((e) => e.textContent === f);
+        row?.click();
+        return !!row;
+      }, FOLDER),
+      Boolean,
+      3000
+    );
+    waitUntil(
+      () => evalFn(() => ({
+        folder: document.querySelector(".kb-new-board .kb-dialog-choice")?.textContent,
+        focused: document.activeElement === document.querySelector(".kb-new-board input"),
+      })),
+      (st) => st.folder === FOLDER && st.focused,
+      3000
+    );
+  };
+  try {
+    inFolder();
+    submitNewBoard("Roadmap");
+    waitUntil(() => leafView(snap.active!), (f) => f?.file === PATH && f.type === "kanban-board", 8000);
+    waitUntil(() => evalFn(() => document.querySelector(".kb-new-board") === null), Boolean, 3000);
+    inFolder();
+    submitNewBoard("roadmap");
+    const error = waitUntil(
+      () => evalFn(() => document.querySelector(".kb-new-board .kb-dialog-error")?.textContent ?? ""),
+      Boolean,
+      3000
+    );
+    assert.ok(error.includes("already a file"), error);
+  } finally {
+    resetUiState();
+    restoreLeaves(snap);
+    evalFn((f: string) => {
+      const folder = app.vault.getAbstractFileByPath(f);
+      if (folder) void app.vault.delete(folder, true);
+    }, FOLDER);
   }
 });
 
@@ -3383,10 +3446,10 @@ function addCardState() {
     if (!dialog) return null;
     const box = dialog.querySelector("textarea")!;
     return {
-      list: dialog.querySelector(".kb-add-card-list")!.textContent,
+      list: dialog.querySelector(".kb-dialog-choice")!.textContent,
       text: box.value,
       focused: document.activeElement === box,
-      error: dialog.querySelector(".kb-add-card-error")!.textContent,
+      error: dialog.querySelector(".kb-dialog-error")!.textContent,
     };
   });
 }
@@ -3400,7 +3463,7 @@ function pressInAddCard(key: string): void {
 
 /** Picks "<board> › <list>" in the dialog's list picker. */
 function pickList(label: string): void {
-  evalFn(() => document.querySelector<HTMLElement>(".kb-add-card-list")!.click());
+  evalFn(() => document.querySelector<HTMLElement>(".kb-dialog-choice")!.click());
   waitUntil(
     () => evalFn((l: string) => {
       const row = [...document.querySelectorAll<HTMLElement>(".prompt .suggestion-item")].find((e) => e.textContent === l);

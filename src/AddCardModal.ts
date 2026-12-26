@@ -1,10 +1,11 @@
-import { FuzzySuggestModal, Modal, Notice, Platform } from "obsidian";
+import { Modal, Notice, Platform } from "obsidian";
 import type { App } from "obsidian";
 import { ListGoneError, startingList, targetLabel } from "./addCard";
 import type { ListTarget } from "./addCard";
 import { enterAddsNewline, isSubmitKey } from "./enterKey";
 import { LinkSuggest } from "./LinkSuggest";
 import type KanbanBoardPlugin from "./main";
+import { Picker } from "./Picker";
 
 /** The "Add card" dialog: a text box and the list the card goes to. */
 export class AddCardModal extends Modal {
@@ -32,7 +33,7 @@ export class AddCardModal extends Modal {
     this.titleEl.setText("Add card");
 
     this.textEl = contentEl.createEl("textarea", {
-      cls: "kb-add-card-text",
+      cls: "kb-dialog-text",
       attr: { rows: 3, "aria-label": "Card text", enterkeyhint: newline ? "enter" : "send", dir: "auto" },
     });
     // Text left when the dialog was last closed without adding it.
@@ -45,15 +46,15 @@ export class AddCardModal extends Modal {
       }
     });
 
-    const row = contentEl.createDiv({ cls: "kb-add-card-row" });
+    const row = contentEl.createDiv({ cls: "kb-dialog-row" });
     row.createSpan({ text: "Add to" });
-    this.listEl = row.createEl("button", { cls: "kb-add-card-list", text: "…" });
+    this.listEl = row.createEl("button", { cls: "kb-dialog-choice", text: "…" });
     this.listEl.disabled = true;
     this.listEl.addEventListener("click", () => this.chooseList());
 
-    this.errorEl = contentEl.createDiv({ cls: "kb-add-card-error", attr: { role: "alert" } });
+    this.errorEl = contentEl.createDiv({ cls: "kb-dialog-error", attr: { role: "alert" } });
 
-    const footer = contentEl.createDiv({ cls: "kb-add-card-footer" });
+    const footer = contentEl.createDiv({ cls: "kb-dialog-footer" });
     this.addEl = footer.createEl("button", { cls: "mod-cta", text: "Add" });
     this.addEl.addEventListener("click", () => void this.submit());
 
@@ -105,10 +106,11 @@ export class AddCardModal extends Modal {
   }
 
   private chooseList() {
-    new ListPicker(this.app, this.targets, (target) => {
+    const pick = (target: ListTarget) => {
       this.setTarget(target);
       this.showError("");
-    }, () => this.focusText()).open();
+    };
+    new Picker(this.app, "Choose a list", this.targets, targetLabel, pick, () => this.focusText()).open();
   }
 
   private async submit() {
@@ -146,35 +148,5 @@ export class AddCardModal extends Modal {
     } finally {
       this.saving = false;
     }
-  }
-}
-
-class ListPicker extends FuzzySuggestModal<ListTarget> {
-  constructor(
-    app: App,
-    private targets: ListTarget[],
-    private onPick: (target: ListTarget) => void,
-    private onDone: () => void
-  ) {
-    super(app);
-    this.setPlaceholder("Choose a list");
-  }
-
-  getItems() {
-    return this.targets;
-  }
-
-  getItemText(target: ListTarget) {
-    return targetLabel(target);
-  }
-
-  onChooseItem(target: ListTarget) {
-    this.onPick(target);
-  }
-
-  onClose() {
-    super.onClose();
-    // After Obsidian has put the focus back where it was.
-    window.setTimeout(this.onDone, 0);
   }
 }

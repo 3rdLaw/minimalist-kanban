@@ -1,7 +1,7 @@
 import { describe, test, expect, vi, afterEach, afterAll } from "vitest";
 import KanbanBoardPlugin from "../src/main";
 import { KanbanView, KANBAN_VIEW_TYPE } from "../src/KanbanView";
-import { WorkspaceLeaf, TFile, MarkdownView, TextFileView } from "obsidian";
+import { FuzzySuggestModal, MarkdownView, Modal, TFile, TFolder, TextFileView, WorkspaceLeaf } from "obsidian";
 import { fireEvent } from "@testing-library/svelte";
 import { DEFAULT_SETTINGS } from "../src/settings";
 
@@ -309,50 +309,83 @@ describe("toggleView", () => {
   });
 });
 
-describe("createNewBoard", () => {
-  test("creates a board with default lanes and opens it", async () => {
-    const { plugin, app } = await makePlugin();
-    const leaf = app.workspace.getLeaf();
+describe("the new board dialog", () => {
+  async function dialog(app = makeApp()) {
+    const { plugin } = await makePlugin(app, { load: true });
+    const commands = ((plugin as any).addCommand as ReturnType<typeof vi.fn>).mock.calls.map(([c]) => c);
+    commands.find((c) => c.id === "create-kanban-board").callback();
+    const [modal] = Modal.instances;
+    const el = modal.contentEl;
+    const name = el.querySelector("input")!;
+    return {
+      app,
+      name,
+      folder: el.querySelector<HTMLButtonElement>(".kb-dialog-choice")!,
+      error: () => el.querySelector(".kb-dialog-error")?.textContent,
+      isOpen: () => modal.modalEl.isConnected,
+      create: async (text = "") => {
+        name.value = text;
+        await fireEvent.keyDown(name, { key: "Enter" });
+        await new Promise((r) => setTimeout(r, 0));
+      },
+      made: () => app.vault.create.mock.calls.map(([path]) => path),
+    };
+  }
 
-    await plugin.createNewBoard();
-
-    expect(app.vault.create).toHaveBeenCalledTimes(1);
-    const [path, content] = app.vault.create.mock.calls[0];
+  test("left as it is, makes a board of the default name and lists, and opens it", async () => {
+    const d = await dialog();
+    expect([d.name.placeholder, d.folder.textContent]).toEqual(["Kanban Board", "Vault root"]);
+    await d.create();
+    const [path, content] = d.app.vault.create.mock.calls[0];
     expect(path).toBe("Kanban Board.md");
-    expect(content).toContain("kanban-plugin: board");
-    expect(content).toContain("## To Do");
-    expect(content).toContain("## In Progress");
-    expect(content).toContain("## Done");
-    expect(leaf.openFile).toHaveBeenCalled();
+    expect(content).toBe("---\nkanban-plugin: board\n---\n\n## To Do\n\n## In Progress\n\n## Done\n");
+    expect(d.app.workspace.getLeaf().openFile).toHaveBeenCalled();
+    expect(d.isOpen()).toBe(false);
   });
 
-  test("appends a counter when the filename is taken", async () => {
-    const { plugin, app } = await makePlugin();
-    app.vault.getAbstractFileByPath.mockImplementation((path: string) =>
-      path === "Kanban Board.md" || path === "Kanban Board 1.md" ? tfile(path) : null
-    );
-
-    await plugin.createNewBoard();
-
-    expect(app.vault.create.mock.calls[0][0]).toBe("Kanban Board 2.md");
+  test("numbers the default name when it is taken, whatever its case", async () => {
+    const app = makeApp();
+    app.vault.getAllLoadedFiles.mockReturnValue([{ path: "kanban board.md" }, { path: "Kanban Board 1.md" }]);
+    const d = await dialog(app);
+    await d.create();
+    expect(d.made()).toEqual(["Kanban Board 2.md"]);
   });
 
-  test("a board whose name differs only in case counts as taken", async () => {
-    const { plugin, app } = await makePlugin();
-    app.vault.getAllLoadedFiles.mockReturnValue([{ path: "kanban board.md" }]);
-
-    await plugin.createNewBoard();
-
-    expect(app.vault.create.mock.calls[0][0]).toBe("Kanban Board 1.md");
-  });
-
-  test("respects the user's default new-file folder", async () => {
-    const { plugin, app } = await makePlugin();
+  test("starts on the user's folder for new notes, and takes a name with or without .md", async () => {
+    const app = makeApp();
     app.fileManager.getNewFileParent.mockReturnValue({ path: "Projects/Boards" });
+    const d = await dialog(app);
+    expect(d.folder.textContent).toBe("Projects/Boards");
+    await d.create(" Roadmap.md ");
+    expect(d.made()).toEqual(["Projects/Boards/Roadmap.md"]);
+  });
 
-    await plugin.createNewBoard();
+  test("another folder can be chosen", async () => {
+    const app = makeApp();
+    const folder = (path: string) => Object.assign(new (TFolder as any)() as TFolder, { path });
+    app.vault.getAllLoadedFiles.mockReturnValue([folder("/"), folder("Work"), tfile("Work/a.md"), folder("Home")]);
+    const d = await dialog(app);
+    d.folder.click();
+    const picker = Modal.instances[1] as FuzzySuggestModal<string>;
+    expect(picker.getItems().map((f) => picker.getItemText(f))).toEqual(["Vault root", "Home", "Work"]);
+    picker.onChooseItem("Work", new MouseEvent("click"));
+    expect(d.folder.textContent).toBe("Work");
+    await d.create("Sprint");
+    expect(d.made()).toEqual(["Work/Sprint.md"]);
+  });
 
-    expect(app.vault.create.mock.calls[0][0]).toBe("Projects/Boards/Kanban Board.md");
+  test("says why a name will not do, and makes nothing", async () => {
+    const app = makeApp();
+    app.vault.getAllLoadedFiles.mockReturnValue([{ path: "roadmap.md" }]);
+    const d = await dialog(app);
+    for (const [name, why] of [["a/b", "cannot contain"], [".hidden", "start with a dot"], ["Roadmap", "already a file"]]) {
+      await d.create(name);
+      expect(d.error()).toContain(why);
+    }
+    app.vault.create.mockRejectedValueOnce(new Error("disk full"));
+    await d.create("Fine");
+    expect(d.error()).toBe("The board was not created: disk full");
+    expect([d.isOpen(), d.name.value]).toEqual([true, "Fine"]);
   });
 });
 

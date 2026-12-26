@@ -102,14 +102,14 @@ function setup(files: Record<string, string>, { active = null as string | null, 
 async function openDialog(plugin: KanbanBoardPlugin) {
   const modal = new AddCardModal((plugin as any).app, plugin);
   modal.open();
-  await vi.waitFor(() => expect(modal.contentEl.querySelector(".kb-add-card-list")!.textContent).not.toBe("…"));
+  await vi.waitFor(() => expect(modal.contentEl.querySelector(".kb-dialog-choice")!.textContent).not.toBe("…"));
   const box = modal.contentEl.querySelector("textarea")!;
   return {
     modal,
     box,
-    list: modal.contentEl.querySelector<HTMLButtonElement>(".kb-add-card-list")!,
+    list: modal.contentEl.querySelector<HTMLButtonElement>(".kb-dialog-choice")!,
     add: modal.contentEl.querySelector<HTMLButtonElement>(".mod-cta")!,
-    error: () => modal.contentEl.querySelector(".kb-add-card-error")?.textContent,
+    error: () => modal.contentEl.querySelector(".kb-dialog-error")?.textContent,
     enter: (init: KeyboardEventInit = {}) =>
       box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...init })),
     isOpen: () => modal.modalEl.isConnected,
