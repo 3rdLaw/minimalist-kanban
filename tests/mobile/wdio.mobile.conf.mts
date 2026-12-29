@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 import { env } from "process";
 
@@ -7,10 +8,21 @@ import { env } from "process";
 
 const root = path.resolve(import.meta.dirname, "../..");
 
+// Each session reinstalls Obsidian and sets it up (about 9s), so the spec
+// files share one, except those that turn the screen or force-stop the app.
+// Every test resets the vault itself. A new file joins the shared session.
+const ALONE = /^(layout|lifecycle-.*)\.e2e\.ts$/;
+const specDir = path.join(import.meta.dirname, "specs");
+const specFiles = fs.readdirSync(specDir).filter((f) => f.endsWith(".e2e.ts")).sort();
+const inDir = (f: string) => path.join(specDir, f);
+
 export const config: WebdriverIO.Config = {
   runner: "local",
   framework: "mocha",
-  specs: [path.join(import.meta.dirname, "specs/**/*.e2e.ts")],
+  specs: [
+    specFiles.filter((f) => !ALONE.test(f)).map(inDir),
+    ...specFiles.filter((f) => ALONE.test(f)).map(inDir),
+  ],
 
   maxInstances: 1, // one emulator, one Appium session
   hostname: env.APPIUM_HOST || "localhost",

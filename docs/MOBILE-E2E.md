@@ -216,6 +216,13 @@ And in **cards.e2e.ts**:
 `npm run test:mobile -- --spec ./specs/touch.e2e.ts` runs one spec file, and
 `-- --mochaOpts.grep "<title part>"` one test.
 
+The spec files share one session, because each session reinstalls Obsidian
+and sets it up (about 9 s). `layout` and the `lifecycle` files keep their own
+(`ALONE` in `wdio.mobile.conf.mts`). A new file joins the shared session, so
+its hooks must put back any setting they change. If the session dies, every
+later file in it fails with "invalid session id": only the first failure
+counts. The laptop going to sleep mid-run does that.
+
 A failed test saves a full-screen screenshot to
 `tests/mobile/artifacts/failed-<test>.png`; several tests save named
 screenshots there too. Run logs (including Appium's) go to
@@ -338,7 +345,7 @@ Measured on a 16 GB laptop (8 GB of it in use by other things):
 | first boot of a new AVD | 67 s to `boot_completed` |
 | later cold boots | 33-56 s to `boot_completed`, then ~140 s until idle |
 | boot from the `settled` snapshot | 13 s, ~33 s until idle |
-| `npm run test:mobile`, emulator already up | about 5 min for the 29 tests (293-295 s in three runs) |
+| `npm run test:mobile`, booting from the snapshot | about 9 min for the 51 tests that run (541 s; 807 s on battery) |
 
 ## What it can and cannot verify
 

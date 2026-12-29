@@ -364,11 +364,22 @@ interface Mapping {
   origin: Pt;
 }
 
-/** CSS px -> device px, through the native WebView's position on screen. */
+let origin: { at: Pt; page: string } | null = null;
+
+/**
+ * CSS px -> device px, through the native WebView's position on screen. The
+ * position is looked up again only when the page's size has changed (it was
+ * turned, say): the lookup is a trip to the native context and back.
+ */
 async function mapping(): Promise<Mapping> {
-  const dpr = await browser.execute(() => window.devicePixelRatio);
-  const origin = await inNative(async () => $("//android.webkit.WebView").getLocation());
-  return { dpr, origin };
+  const { dpr, page } = await browser.execute(() => ({
+    dpr: window.devicePixelRatio,
+    page: `${window.innerWidth}x${window.innerHeight}`,
+  }));
+  if (origin?.page !== page) {
+    origin = { at: await inNative(async () => $("//android.webkit.WebView").getLocation()), page };
+  }
+  return { dpr, origin: origin.at };
 }
 
 const dev = (m: Mapping, p: Pt): Pt => ({
