@@ -519,7 +519,43 @@ describe("Board mobile behavior", () => {
     );
     expect(laneItems).toHaveLength(2);
 
+    // ...under a heading, after everything else: on a board with many lists
+    // they would push Archive and Delete off the screen.
+    expect(moveItem._isLabel).toBe(true);
+    expect(moveItem._disabled).toBe(true);
+    expect(moveItem._onClick).toBeNull();
+    expect(mainItems.map((i) => i._title).slice(-5)).toEqual([
+      "Archive card", "Delete card", "Move to list", "To Do", "Done",
+    ]);
+
     Platform.isPhone = false; // reset
+  });
+
+  test("puts Delete before the lists in an archived card's menu on a phone", async () => {
+    Platform.isPhone = true;
+    const { container } = renderBoard(
+      { archive: [{ id: "a1", title: "Archived A", checked: false }] },
+      { showArchive: true }
+    );
+    await fireEvent.click(container.querySelector(".kb-archive-lane .kb-menu-btn")!);
+    const menu = Menu.instances[Menu.instances.length - 1];
+    const items = menu.items.filter((i): i is MenuItem => "_title" in i);
+    expect(items.map((i) => i._title)).toEqual([
+      "Restore card", "Delete card", "Restore to list", "To Do", "Done",
+    ]);
+    expect(menu.findItem("Restore to list")!._isLabel).toBe(true);
+
+    Platform.isPhone = false; // reset
+  });
+
+  test("keeps the submenu, in its place and not a heading, on desktop", async () => {
+    const { container } = renderBoard();
+    await fireEvent.click(container.querySelector(".kb-item .kb-menu-btn")!);
+    const menu = [...Menu.instances].reverse().find((m) => m.findItem("Edit card"))!; // the submenu is one too
+    const titles = menu.items.filter((i): i is MenuItem => "_title" in i).map((i) => i._title);
+    expect(titles.slice(-3)).toEqual(["Move to list", "Archive card", "Delete card"]);
+    expect(menu.findItem("Move to list")!._isLabel).toBe(false);
+    expect(menu.findItem("Move to list")!._disabled).toBe(false);
   });
 });
 

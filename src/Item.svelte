@@ -5,6 +5,7 @@
   import { enterAddsNewline, isSubmitKey } from "./enterKey";
   import { followKeyboard } from "./followKeyboard";
   import { registerEditor } from "./editors";
+  import { explainEmptyEdit } from "./emptyEdit";
   import { clickEndsCardDrag, forgetCardDrag } from "./cardDrag";
 
   export let item;
@@ -98,11 +99,13 @@
 
   // Closing the view commits an open edit through this (KanbanView.teardown).
   const unregisterEditor = registerEditor({ commit: () => finishEdit() });
+  let cancelNotice = null;
 
   // If the card unmounts mid-edit (board re-render, lane deleted), the
   // suggestion popup lives in document.body and must be removed here.
   onDestroy(() => {
     unregisterEditor();
+    cancelNotice?.();
     stopFollowing?.();
     linkSuggest?.destroy();
     linkSuggest = null;
@@ -213,9 +216,10 @@
     };
   }
 
+  /** Returns whether the text was cleared, in which case the card keeps its own. */
   function finishEdit() {
     stopFollowing?.();
-    if (!editing) return;
+    if (!editing) return false;
     editing = false;
     linkSuggest?.destroy();
     linkSuggest = null;
@@ -225,6 +229,15 @@
     if (trimmed && trimmed !== item.title.trim()) {
       onEdit({ itemId: item.id, title: trimmed });
     }
+    return !trimmed && item.title.trim() !== "";
+  }
+
+  function handleEditBlur() {
+    if (!finishEdit()) return;
+    cancelNotice = explainEmptyEdit(
+      cardEl.ownerDocument,
+      'A card can\'t be empty. To remove it, use "Delete card" in its menu.'
+    );
   }
 
   function handleKeydown(e) {
@@ -263,6 +276,11 @@
     });
   }
 
+  // A drag that started on the checkbox can end in a click on it too.
+  function handleCheckClick(e) {
+    if (clickEndsCardDrag(cardEl)) e.preventDefault();
+  }
+
   function showMenu(e) {
     e.stopPropagation();
     onShowMenu({ itemId: item.id, event: e });
@@ -281,18 +299,23 @@
   on:pointerdown={handlePointerDown}
 >
   {#if settings.showCheckboxes}
-    <input
-      type="checkbox"
-      checked={item.checked}
-      on:change={toggleChecked}
-      class="kb-item-checkbox"
-    />
+    <!-- The label is the checkbox's tap area on mobile (styles.css). -->
+    <!-- svelte-ignore a11y-click-events-have-key-events -->
+    <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+    <label class="kb-item-check" on:click={handleCheckClick}>
+      <input
+        type="checkbox"
+        checked={item.checked}
+        on:change={toggleChecked}
+        class="kb-item-checkbox"
+      />
+    </label>
   {/if}
   {#if editing}
     <textarea
       bind:this={editInput}
       bind:value={editValue}
-      on:blur={finishEdit}
+      on:blur={handleEditBlur}
       on:keydown={handleKeydown}
       on:input={handleInput}
       data-draft-original={item.title}

@@ -175,6 +175,11 @@
   cursor: pointer;
 }
 
+/* No box of its own, except on mobile, where it is the tap area (below). */
+.kb-item-check {
+  display: contents;
+}
+
 .kb-item:hover {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
@@ -489,6 +494,48 @@
 .is-mobile .kb-menu-btn,
 .is-phone .kb-menu-btn {
   opacity: 0.5;
+}
+
+/* Touch: tap areas of about 44px for the 18px-wide ⋮ buttons and the 18px
+   checkbox, with nothing drawn. They take the card's padding and border and
+   the list's 8px of padding, so cards keep their size. They stop at the
+   control on the text's side, for 36-37px: Android itself gives a tap up to about
+   10px outside a control to that control, so areas that filled the gap took
+   taps on the first and last letters of the text. */
+.is-mobile .kb-menu-btn {
+  position: relative;
+}
+
+.is-mobile .kb-menu-btn::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  /* 1px less than there is: a fraction of a pixel past the list's edge makes
+     the list scroll sideways, with a scrollbar, and take the board's swipes. */
+  inset-inline: 0 -18px;
+}
+
+/* Over the card count, not past the list's edge. */
+.is-mobile .kb-lane-header .kb-menu-btn::after {
+  inset-inline: -18px -8px;
+}
+
+.is-mobile .kb-item-check {
+  display: flex;
+  align-items: flex-start;
+  align-self: stretch;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-height: 44px;
+  margin-block: -7px;
+  margin-inline: -19px 6px;
+  padding-block-start: 7px;
+  padding-inline-start: 19px;
+}
+
+/* Obsidian's 6px margin, moved outside the label. */
+.is-mobile .kb-item-check .kb-item-checkbox {
+  margin-inline-end: 0;
 }
 
 /* Mobile layout: Obsidian resizes .view-content when the virtual keyboard

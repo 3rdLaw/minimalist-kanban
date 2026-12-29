@@ -16,26 +16,4 @@ Left out as not worth the time (2026-12-10):
   are normal behaviour (embed scrollbar, link suggestions under the keyboard, card
   missing briefly after reopen, drag edge auto-scroll).
 
-## Card menu on phones
-
-### "Move to list" looks like an action, and a long list of lists buries Delete
-Round 1 12d (2026-12-01), still present in round 2; round 2 5c (2026-12-04). In the card
-menu on a phone, "Move to list" is styled like the other menu items, but tapping it
-closes the menu and does nothing: the lists to move to are the flat entries under it.
-Because they are flat, each list adds a row above Archive and Delete. At Android font
-scale 1.3 with Obsidian's font at 20, Archive and Delete are below the fold with only 3
-lists (reachable by swiping the sheet up). Around `Board.svelte:340–365` at the round-1
-build. One fix covers both: make "Move to list" a non-interactive heading, or a submenu.
-
-### Small touch targets
-Round 1 12g (2026-12-01); still present in round 2 (2026-12-04). The ⋮ menu buttons are
-18×44 CSS px and the checkboxes 18×18, against the usual 44–48 px. `00a89ec` enlarged
-the card's own tap area, not these. A mis-tap on a checkbox completes the wrong card.
-
-## Editing
-
-### Clearing a card or list name silently keeps the old text
-Round 1 12j (2026-12-01); card case still present in round 2 (2026-12-04, list names
-not re-run). Clear a card's text in the editor and press Done: the old text is kept and
-nothing says why. Either delete the card (with Undo, like Delete list) or refuse with a
-message.
+Nothing is open: the last three findings were fixed in 0.13.2.

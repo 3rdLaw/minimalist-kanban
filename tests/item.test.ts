@@ -2,6 +2,7 @@ import { describe, test, expect, vi } from "vitest";
 import { render, fireEvent } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { MarkdownRenderer, Platform } from "obsidian";
+import { cardDragEnded, cardDragStarted } from "../src/cardDrag";
 import Item from "../src/Item.svelte";
 
 const defaultSettings = {
@@ -104,6 +105,21 @@ describe("Item", () => {
       const { container } = renderItem({}, { showCheckboxes: true }, { onEdit });
       await fireEvent.click(container.querySelector(".kb-item-checkbox")!);
       expect(onEdit).toHaveBeenCalledWith({ itemId: "item-1", title: "Test card", checked: true });
+      expect(container.querySelector(".kb-item-edit")).toBeNull();
+    });
+
+    // The label is wider than the box: it is the tap area on a phone.
+    test("beside its checkbox ticks it, unless the click is the end of a drag", async () => {
+      const onEdit = vi.fn();
+      const { container } = renderItem({}, { showCheckboxes: true }, { onEdit });
+      const area = container.querySelector(".kb-item-check")!;
+      const card = container.querySelector(".kb-item")!;
+      cardDragStarted(card);
+      cardDragEnded(card);
+      await fireEvent.click(area);
+      expect(onEdit).not.toHaveBeenCalled();
+      await fireEvent.click(area);
+      expect(onEdit).toHaveBeenCalledTimes(1);
       expect(container.querySelector(".kb-item-edit")).toBeNull();
     });
 

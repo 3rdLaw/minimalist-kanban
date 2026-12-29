@@ -187,15 +187,29 @@
   }
 
   /**
+   * Adds the board's lists to `menu` under `title`: a submenu on desktop, and
+   * on phones, whose menus are flat, a heading with the lists after it.
+   *
    * `MenuItem.setSubmenu()` is absent from Obsidian's published typings, so
    * it can change or disappear without a deprecation. Feature-detect it and
-   * fall back to the flat list phones already use.
+   * fall back to the flat list.
    */
-  function submenuFor(item, fallback) {
-    /** @type {{ setSubmenu?: () => import("obsidian").Menu }} */
-    const maybeNested = item;
-    if (Platform.isPhone || typeof maybeNested.setSubmenu !== "function") return fallback;
-    return maybeNested.setSubmenu();
+  function addListChoices(menu, title, addLists) {
+    let lists = menu;
+    menu.addItem((i) => {
+      i.setTitle(title);
+      /** @type {{ setSubmenu?: () => import("obsidian").Menu }} */
+      const maybeNested = i;
+      if (Platform.isPhone || typeof maybeNested.setSubmenu !== "function") {
+        // A label only looks like a heading: before 1.16 a tap on it still
+        // closes the menu, unless it is disabled too.
+        i.setIsLabel(true).setDisabled(true);
+      } else {
+        i.setIcon("arrow-right");
+        lists = maybeNested.setSubmenu();
+      }
+    });
+    addLists(lists);
   }
 
   function addLane() {
@@ -366,35 +380,33 @@
         })
     );
 
-    // Move to list submenu
-    if (board.lanes.length > 1) {
-      menu.addItem((i) => {
-        i.setTitle("Move to list").setIcon("arrow-right");
-        const addLaneItems = (target) => {
-          for (const targetLane of board.lanes) {
-            target.addItem((si) => {
-              si.setTitle(targetLane.title)
-                .setIcon("columns-3")
-                .setChecked(targetLane.id === laneId)
-                .onClick(() => {
-                  if (targetLane.id === laneId) return;
-                  const idx = lane.items.indexOf(item);
-                  lane.items.splice(idx, 1);
-                  if (settings.prependCards) {
-                    targetLane.items.unshift(item);
-                  } else {
-                    targetLane.items.push(item);
-                  }
-                  board = board;
-                  save();
-                });
-            });
-          }
-        };
-
-        addLaneItems(submenuFor(i, menu));
+    // Lists, one row each, go last on a phone: a board with many would push
+    // Archive and Delete off the screen.
+    const addMoveToList = () => {
+      if (board.lanes.length < 2) return;
+      addListChoices(menu, "Move to list", (target) => {
+        for (const targetLane of board.lanes) {
+          target.addItem((si) => {
+            si.setTitle(targetLane.title)
+              .setIcon("columns-3")
+              .setChecked(targetLane.id === laneId)
+              .onClick(() => {
+                if (targetLane.id === laneId) return;
+                const idx = lane.items.indexOf(item);
+                lane.items.splice(idx, 1);
+                if (settings.prependCards) {
+                  targetLane.items.unshift(item);
+                } else {
+                  targetLane.items.push(item);
+                }
+                board = board;
+                save();
+              });
+          });
+        }
       });
-    }
+    };
+    if (!Platform.isPhone) addMoveToList();
 
     menu.addSeparator();
 
@@ -446,6 +458,11 @@
         })
     );
 
+    if (Platform.isPhone && board.lanes.length > 1) {
+      menu.addSeparator();
+      addMoveToList();
+    }
+
     showMenu(menu, event);
   }
 
@@ -478,32 +495,29 @@
       );
     }
 
-    if (board.lanes.length > 1) {
-      menu.addItem((i) => {
-        i.setTitle("Restore to list").setIcon("arrow-right");
-        const addLaneItems = (target) => {
-          for (const targetLane of board.lanes) {
-            target.addItem((si) => {
-              si.setTitle(targetLane.title)
-                .setIcon("columns-3")
-                .onClick(() => {
-                  invalidateUndo(itemId);
-                  board.archive = board.archive.filter((i) => i.id !== itemId);
-                  if (settings.prependCards) {
-                    targetLane.items.unshift(item);
-                  } else {
-                    targetLane.items.push(item);
-                  }
-                  board = board;
-                  save();
-                });
-            });
-          }
-        };
-
-        addLaneItems(submenuFor(i, menu));
+    const addRestoreToList = () => {
+      if (board.lanes.length < 2) return;
+      addListChoices(menu, "Restore to list", (target) => {
+        for (const targetLane of board.lanes) {
+          target.addItem((si) => {
+            si.setTitle(targetLane.title)
+              .setIcon("columns-3")
+              .onClick(() => {
+                invalidateUndo(itemId);
+                board.archive = board.archive.filter((i) => i.id !== itemId);
+                if (settings.prependCards) {
+                  targetLane.items.unshift(item);
+                } else {
+                  targetLane.items.push(item);
+                }
+                board = board;
+                save();
+              });
+          });
+        }
       });
-    }
+    };
+    if (!Platform.isPhone) addRestoreToList();
 
     menu.addSeparator();
 
@@ -527,6 +541,11 @@
           );
         })
     );
+
+    if (Platform.isPhone && board.lanes.length > 1) {
+      menu.addSeparator();
+      addRestoreToList();
+    }
 
     showMenu(menu, event);
   }

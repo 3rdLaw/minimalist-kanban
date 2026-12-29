@@ -9,6 +9,10 @@ import {
   dismissDraftNotices,
   dismissKeyboard,
   eventCounts,
+  geometry,
+  inLane,
+  KEYCODE,
+  pressKey,
   keyboardUp,
   laneMap,
   openBoard,
@@ -282,6 +286,58 @@ describe("Cards on Android", function () {
     assert.equal(afterHold, 0, "a long press opened the card's editor");
     assert.equal(await browser.isKeyboardShown(), false, "a long press brought up the keyboard");
     assert.deepEqual(await laneMap(), before);
+  });
+
+  it("keeps a cleared card or list name and says why, once, but not when the board is closed", async function () {
+    const notices = () =>
+      browser.execute(() => Array.from(document.querySelectorAll(".notice"), (n) => n.textContent?.trim() ?? ""));
+    const clearNotices = () => browser.execute(() => document.querySelectorAll(".notice").forEach((n) => n.remove()));
+    const clearOpenEditor = async (cls: string) => {
+      await browser.waitUntil(
+        () => browser.execute((c) => document.activeElement?.classList.contains(c) ?? false, cls),
+        { timeout: 10_000, timeoutMsg: `no ${cls} open` },
+      );
+      await keyboardUp();
+      await browser.execute(() => {
+        const el = document.activeElement as HTMLInputElement;
+        el.value = "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    const said = (text: string) =>
+      browser.waitUntil(async () => (await notices()).length > 0, { timeout: 5_000, timeoutMsg: `no notice: ${text}` });
+
+    await openBoard(BOARD, 3);
+    const before = await laneMap();
+    const file = await obsidianPage.read(BOARD);
+    await clearNotices();
+
+    await tap(await cardCenter("Buy milk"));
+    await clearOpenEditor("kb-item-edit");
+    await pressKey(KEYCODE.ENTER);
+    await said("card");
+    await browser.pause(500); // a second one would be here by now
+    assert.deepEqual(await notices(), ['A card can\'t be empty. To remove it, use "Delete card" in its menu.']);
+    await screenshot("cleared-card");
+    await clearNotices();
+
+    await tap(await inLane(0, ".kb-lane-title"));
+    await clearOpenEditor("kb-lane-title-input");
+    const g = await geometry();
+    await tap({ x: g.innerWidth / 2, y: g.board.top + 6 }); // the board's own padding
+    await said("list");
+    await browser.pause(500);
+    assert.deepEqual(await notices(), ['A list needs a name. To remove it, use "Delete list" in its menu.']);
+    await clearNotices();
+    assert.deepEqual(await laneMap(), before);
+
+    // The view closes with a cleared editor open.
+    await tap(await cardCenter("Buy milk"));
+    await clearOpenEditor("kb-item-edit");
+    await browser.executeObsidian(({ app }) => app.workspace.activeLeaf?.detach());
+    await browser.pause(1000); // proving a non-event: nothing to poll for
+    assert.deepEqual(await notices(), []);
+    assert.equal(await obsidianPage.read(BOARD), file);
   });
 
   it("follows a link in a card with a tap, without opening the card's editor", async function () {

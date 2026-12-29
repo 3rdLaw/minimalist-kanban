@@ -20,7 +20,7 @@ number depends on the device's screen and keyboard).
 
 ## What the suite checks
 
-47 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
+52 tests in `tests/mobile/specs/`, against the boards in `tests/mobile/vault/`
 (`Board.md`: three short lists; `Long.md`: a 25-card "Backlog" that overflows
 the screen, then "Doing" and "Done"; `Code.md`: a card with a fenced code
 block, a plain card, one with a link and one with a sub-task; two plain notes for link suggestions).
@@ -169,6 +169,26 @@ And in **keyboard.e2e.ts**:
 47. The button that switches views is left of the bookmark on the board and
     in Markdown. From 1.16 this reads the native header, which draws the
     page's buttons in their order but never draws a bookmark filled.
+
+And in **taps.e2e.ts**:
+
+48. The tap areas of a card's checkbox and of the ⋮ buttons, measured by
+    hit-testing outwards from their centres: 44px, but 36-37px wide in a card,
+    where they stop short of the text, and the card no taller. Android also
+    gives a tap up to about 10px outside a control to that control, which
+    hit-testing does not show.
+49. Real taps at the edges of the checkbox's area tick that card only, and a
+    tap on either end of the text opens the editor.
+50. A long-press drag that starts in the checkbox's area moves the card and
+    does not tick it.
+51. Archive and Delete come before the lists in a card's menu, and a tap on
+    the "Move to list" heading does nothing.
+
+And in **cards.e2e.ts**:
+
+52. A cleared card (Enter) and a cleared list name (a tap elsewhere) keep
+    their text and one Notice says why; closing the board with a cleared
+    editor open says nothing. The file does not change.
 
 ### Expected failures, quarantine and mutations
 

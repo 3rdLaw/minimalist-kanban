@@ -51,6 +51,8 @@ declare module "obsidian" {
     _title: string;
     _icon: string;
     _checked: boolean;
+    _isLabel: boolean;
+    _disabled: boolean;
     _onClick: (() => void) | null;
     _submenu: Menu | null;
   }

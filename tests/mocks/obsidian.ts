@@ -6,12 +6,16 @@ export class MenuItem {
   _title = "";
   _icon = "";
   _checked = false;
+  _isLabel = false;
+  _disabled = false;
   _onClick: (() => void) | null = null;
   _submenu: Menu | null = null;
 
   setTitle(t: string) { this._title = t; return this; }
   setIcon(i: string) { this._icon = i; return this; }
   setChecked(c: boolean) { this._checked = c; return this; }
+  setDisabled(d: boolean) { this._disabled = d; return this; }
+  setIsLabel(l: boolean) { this._isLabel = l; return this; }
   onClick(cb: () => void) { this._onClick = cb; return this; }
   setSubmenu() { this._submenu = new Menu(); return this._submenu; }
 }

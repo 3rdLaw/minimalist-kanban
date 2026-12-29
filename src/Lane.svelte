@@ -10,6 +10,7 @@
   import { LinkSuggest } from "./LinkSuggest";
   import { followKeyboard } from "./followKeyboard";
   import { registerEditor } from "./editors";
+  import { explainEmptyEdit } from "./emptyEdit";
   import { cardDragEnded, cardDragStarted } from "./cardDrag";
 
   export let lane;
@@ -57,6 +58,7 @@
 
   // Closing the view commits a list name being edited (KanbanView.teardown).
   const unregisterEditor = registerEditor({ commit: () => finishEditTitle() });
+  let cancelNotice = null;
 
   onMount(() => {
     sortableInstance = new Sortable(itemsEl, {
@@ -103,6 +105,7 @@
 
     return () => {
       unregisterEditor();
+      cancelNotice?.();
       stopFollowing?.();
       sortableInstance?.destroy();
       linkSuggest?.destroy();
@@ -151,13 +154,23 @@
     window.setTimeout(() => titleInput?.focus(), 0);
   }
 
+  /** Returns whether the name was cleared, in which case the list keeps its own. */
   function finishEditTitle() {
-    if (!editingTitle) return;
+    if (!editingTitle) return false;
     editingTitle = false;
     const trimmed = titleDraft.trim();
     if (trimmed && trimmed !== lane.title) {
       onLaneRename({ laneId: lane.id, title: trimmed });
     }
+    return !trimmed && lane.title.trim() !== "";
+  }
+
+  function handleTitleBlur() {
+    if (!finishEditTitle()) return;
+    cancelNotice = explainEmptyEdit(
+      itemsEl.ownerDocument,
+      'A list needs a name. To remove it, use "Delete list" in its menu.'
+    );
   }
 
   function handleTitleKeydown(e) {
@@ -257,7 +270,7 @@
       <input
         bind:this={titleInput}
         bind:value={titleDraft}
-        on:blur={finishEditTitle}
+        on:blur={handleTitleBlur}
         on:keydown={handleTitleKeydown}
         data-draft-original={lane.title}
         data-draft-label="List name"

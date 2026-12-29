@@ -62,6 +62,7 @@ The plugin intercepts `setViewState` on all workspace leaves so that opening suc
 | `OtherText.svelte` | The "Other text (n)" line and its entries, each with a remove button. |
 | `reconcile.ts` | `reconcileIds()`: carries ids from the board on screen onto a freshly parsed one, by equality only, so an external change can update the mounted component in place. See design constraint 7. |
 | `editors.ts` | The board's registry of open inline editors (card text, list name), provided through Svelte context, so that `KanbanView.onClose()` can commit them on purpose instead of relying on the blur a closing view may or may not cause. |
+| `emptyEdit.ts` | The Notice that says why a cleared card or list name shows its old text again. Shown a moment after the blur and cancelled on unmount, since removing a focused input blurs it too. |
 | `cardDrag.ts` | Marks a card whose SortableJS drag just started or ended, so that the click a drag can end in (on Chrome for Android, where SortableJS's own guard is off) does not open the card's editor. |
 | `followKeyboard.ts` | On a phone, keeps the card editor or the add-card box in view while Obsidian resizes the view for the keyboard (a `ResizeObserver` on its list). |
 | `paths.ts` | `availablePath()`: the first free `name.md`, `name 1.md`, ... in a folder, compared without case, for new boards and notes made from cards; `boardNameProblem()`: why a new board cannot have a name. |
